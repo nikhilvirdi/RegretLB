@@ -1,72 +1,141 @@
-# Adaptive HTTP Load Balancing Using Multi-Armed Bandits
+# Self-Balancing Router
 
-### Reinforcement Learning for Adaptive Request Routing and Load Balancing
+Self-Balancing Router is a Go HTTP reverse proxy for studying adaptive load balancing. It runs conventional routing policies and multi-armed bandits through the same forwarding path. A backend simulator and an experiment runner make it possible to compare them under controlled delays, queue limits, overload, and application failures.
 
-A research-backed engineering project exploring how **reinforcement learning (RL)**, particularly **Multi-Armed Bandits (MABs)**, can be applied to adaptive HTTP request routing. The goal is to build a working load balancer and understand how learning-based routing compares with established load balancing algorithms when backend performance changes over time.
+The research asks when recent request outcomes help a router adapt, and when the number of requests already outstanding is a better signal. A routing decision changes the load a backend sees. That load changes future latency and failure rates, and the router only learns those outcomes after the requests finish. The experiments measure the resulting trade-offs in successful-request latency, reliability, and meeting a 200 ms deadline.
 
-## Problem
+- [Research report](REPORT.md) covers the methods, results, limitations, and evidence register.
+- [Experiment and reproducibility guide](experiments/REPRODUCIBILITY.md) covers new runs, artifact schemas, and authorized offline verification.
+- [Figure guide](docs/research/FIGURES.md) maps each figure to its inputs and interpretation.
 
-Load balancing plays an important role in distributing incoming requests across backend servers, but deciding where to send each request becomes difficult when server conditions are constantly changing. Traditional algorithms such as Round Robin follow predefined rules, while more advanced strategies consider current load or recent response times. Even these approaches have limitations when servers experience sudden slowdowns, traffic spikes, or unpredictable processing delays. Learning-based routing introduces another possibility: using feedback from previous requests to improve future decisions. However, this comes with its own challenges. A reinforcement learning algorithm may rely on outdated observations, receive feedback only after requests finish, or repeatedly choose a previously fast server until it becomes overloaded. The problem we want to investigate is whether lightweight RL algorithms can adapt effectively to these conditions and how their performance compares with existing load balancing techniques.
+## Architecture
 
-## Research That Shaped the Project
+![The Python orchestrator configures the Compose stack and starts k6. Traffic passes through the Go proxy to five backend simulators. Completed requests feed routing policy updates.](docs/diagrams/system-architecture.svg)
 
-The project is grounded in existing research on adaptive routing, reinforcement learning, non-stationary multi-armed bandits, congestion, and delayed feedback. The following papers were particularly useful in understanding the problem and deciding what to build.
+*Benchmark topology. The ordinary service stack runs the proxy and backends. The experiment runner adds workload generation, fault scheduling, and evidence collection.*
 
-| Research Paper | Link |
-|---|---|
-| On Upper-Confidence Bound Policies for Non-Stationary Bandit Problems (2008) | [arXiv](https://arxiv.org/abs/0805.3415) |
-| C3: Cutting Tail Latency in Cloud Data Stores via Adaptive Replica Selection (2015) | [USENIX NSDI](https://www.usenix.org/conference/nsdi15/technical-sessions/presentation/suresh) |
-| Congested Bandits: Optimal Routing via Short-term Resets (2022) | [ICML / PMLR](https://proceedings.mlr.press/v162/awasthi22a.html) |
-| Backlogged Bandits: Cost-Effective Learning for Utility Maximization in Queueing Networks (2024) | [IEEE INFOCOM](https://ieeexplore.ieee.org/document/10621295/) |
-| QoS-Aware Load Balancing in the Computing Continuum via Multi-Player Bandits (2026) | [arXiv](https://arxiv.org/abs/2512.18915) |
-| Routing under Machine Breakdowns: A Benchmark of Dispatching Rules, Bandits, and Reinforcement Learning for Multi-Server Flow Shops (2026) | [Springer](https://doi.org/10.1007/s44444-026-00128-9) |
+The [proxy](cmd/proxy) checks its backend registry, selects a route, and reserves a pending request before forwarding it through a shared HTTP transport. Both `Unknown` and `Healthy` backends are eligible. Health probing excludes backends marked `Unhealthy`. The proxy releases the reservation at terminal accounting and applies any usable feedback to the assigned backend. Pending counts describe work outstanding at this proxy and can differ from the physical backend queue.
 
-These studies helped establish the challenges we want to explore: adapting to non-stationary environments, handling congestion and delayed feedback, and evaluating learning-based routing against strong conventional alternatives.
+Each [backend simulator](cmd/backend) serves `/api/workload` through a worker pool with a bounded FIFO waiting queue. It rejects excess work with HTTP 503. The experiment runner uses the authenticated admin interface to change or reset processing delay and jitter during a trial. The held-out application-failure trial used a separate frozen fixture. The proxy limits active forwarded requests to 512. It applies forwarding and server I/O deadlines, supports ordinary HTTP streaming within those limits, and shuts down gracefully within its configured timeout. HTTP upgrades and CONNECT tunnels are unsupported.
 
-## Objective
+Proxy and backend health endpoints are separate from application traffic. Optional Prometheus metrics and sampled request events expose health, assignments, in-flight load, and queue behavior. See the [request lifecycle and architecture](REPORT.md#system-architecture) and [telemetry reference](experiments/REPRODUCIBILITY.md#operational-metrics-and-diagnostic-events).
 
-The objective is to **build and evaluate an adaptive HTTP load balancer using reinforcement learning techniques based on multi-armed bandits**. We want to understand how different routing algorithms behave when backend servers have unequal capacities, their performance changes, or incoming traffic creates congestion. By comparing traditional load balancing strategies with online learning algorithms under controlled workloads, we aim to identify where learning-based request routing performs well, where it struggles, and whether its additional complexity is justified.
+## Routing policies
 
-## Proposed Solution
+| Policy identifier | Selection rule |
+| --- | --- |
+| `first-eligible` | Take the first eligible backend in configuration order. |
+| `round-robin` | Rotate through eligible backends. |
+| `least-requests` | Choose the eligible backend with the fewest requests pending at the proxy. |
+| `p2c` | Sample two eligible backends and choose the one with fewer pending requests. |
+| `p2c-peak-ewma` | Sample two eligible backends and minimize Peak EWMA RTT × (pending + 1). |
+| `full-scan-peak-ewma` | Minimize the same score across all eligible backends. |
+| `ucb1` | Use a cumulative mean reward and an exploration bonus. |
+| `sliding-window-ucb` | Use a UCB score over one shared window of recent usable feedback. |
+| `discounted-ucb` | Use a UCB score with exponentially discounted observations. |
+| `sliding-window-ucb-pending` | Subtract a pending-request penalty from the sliding-window UCB score. |
+| `sliding-window-mean-pending` | Use sliding-window mean reward minus the pending penalty for observed backends. This is the Mean-Only Pending ablation. |
 
-We will develop an HTTP reverse proxy in **Go**, with a modular routing engine that supports both traditional load balancing algorithms and multi-armed bandit policies. Each incoming request will be assigned to a backend according to the active routing algorithm. The proxy will track request outcomes, response latency, failures, and in-flight requests to provide the observations required by different policies.
+Peak EWMA updates its latency estimate from completed upstream 2xx responses and uses a configured initial RTT for unobserved backends. Bandit policies receive a reciprocal latency reward, `1 / (1 + duration / scale)`, for completed upstream 2xx responses. Eligible upstream 5xx responses, transport failures, and upstream timeouts yield zero reward. Client cancellation and the proxy's local forwarding deadline do not update the bandit. The shared window advances in feedback application order. Mean-Only Pending omits the observed-arm exploration bonus and retains the same cold-arm selection rule as the pending-aware UCB policy.
 
-For the reinforcement learning component, we will use **Multi-Armed Bandits**, a lightweight form of RL built around the exploration-exploitation trade-off. Each backend acts as an arm, and the algorithm learns from the performance of completed requests. Unlike deep reinforcement learning, these methods do not require neural networks or a separate training pipeline. They update their estimates online as requests are processed.
+See the [policy definitions](REPORT.md#routing-policies) for initialization, tie-breaking, and feedback details. Failure-Aware Full-Scan and capacity-normalized Least Requests were archived research comparators.
 
-The system will run multiple configurable backend servers in Docker containers, allowing us to reproduce conditions such as performance degradation, recovery, heterogeneous processing speeds, and traffic bursts. We will generate HTTP workloads using k6 and analyze the results with Python, focusing on response latency, throughput, error rates, request distribution, and adaptation time.
+## Build and run
 
-The intention is to evaluate these approaches fairly, without assuming that reinforcement learning will always outperform conventional load balancing.
+Open a local checkout at the repository root. Use Go 1.27.4 for native builds, as pinned in [go.mod](go.mod) and the Docker build files. Docker Engine and the Compose plugin are sufficient for the container workflow. Python and k6 are needed only for the relevant research tools.
 
-## Routing Algorithms
+### Docker Compose
 
-The project will implement and compare two categories of routing algorithms.
+Start the proxy and five backend containers. The base stack publishes the proxy on loopback and uses `first-eligible`. Backend administration is disabled in this stack.
 
-### Traditional and Adaptive Load Balancing
+```sh
+docker compose -f deployments/compose.yaml up --build -d
+```
 
-- **Round Robin:** Distributes requests sequentially across available backends.
-- **Least Requests:** Selects the backend with the fewest in-flight requests.
-- **Power of Two Choices (P2C):** Randomly samples two backends and selects the one with fewer active requests.
-- **P2C + Peak EWMA:** Combines recent latency estimates with current request load to make performance-aware routing decisions.
+On Windows PowerShell, check readiness and send an application request. In a POSIX shell, use `curl` in place of `curl.exe`.
 
-### Reinforcement Learning: Multi-Armed Bandits
+```powershell
+curl.exe -fsS http://127.0.0.1:8080/readyz
+curl.exe -fsS http://127.0.0.1:8080/api/workload
+```
 
-- **UCB1 (Upper Confidence Bound):** Balances exploration and exploitation using estimated rewards and uncertainty.
-- **Sliding-Window UCB (SW-UCB):** Uses recent observations to adapt when backend performance changes.
-- **Discounted UCB (D-UCB):** Gradually reduces the influence of older observations to respond to changing conditions.
-- **Thompson Sampling (Optional):** Uses probabilistic sampling to balance exploration and exploitation.
+Stop the stack when finished.
 
-The non-stationary bandit algorithms, particularly SW-UCB and D-UCB, are central to investigating how reinforcement learning handles changing backend conditions.
+```sh
+docker compose -f deployments/compose.yaml down
+```
 
-## Tech Stack
+### Native Go processes
 
-| Technology | Purpose |
-|---|---|
-| **Go (Golang)** | HTTP reverse proxy, routing engine, backend servers, and load balancing algorithms |
-| **Go Standard Library** | HTTP networking, concurrency management, testing, and profiling |
-| **Docker & Docker Compose** | Running and configuring multiple backend server containers |
-| **Grafana k6** | HTTP load testing, traffic generation, and workload simulation |
-| **Python** | Experimental analysis and evaluation of routing algorithms |
-| **NumPy, pandas & SciPy** | Processing results, computing performance metrics, and statistical analysis |
-| **Matplotlib** | Visualizing latency, throughput, adaptation, and algorithm comparisons |
+Build all packages with `go build ./...`. To run a one-backend smoke setup on PowerShell, start the backend in one terminal.
 
-The reinforcement learning algorithms will run directly inside the Go proxy to avoid additional network overhead during routing. Python will be used for offline analysis and experimentation.
+```powershell
+$env:SBR_BACKEND_ID = 'backend-a'
+$env:SBR_BACKEND_LISTEN_ADDR = '127.0.0.1:8081'
+go run ./cmd/backend
+```
+
+In another terminal, start the proxy. For a multi-backend setup, start backends with distinct IDs and addresses and list them in order in `SBR_PROXY_BACKENDS`.
+
+```powershell
+$env:SBR_PROXY_LISTEN_ADDR = '127.0.0.1:8080'
+$env:SBR_PROXY_BACKENDS = 'backend-a=http://127.0.0.1:8081'
+$env:SBR_PROXY_POLICY = 'least-requests'
+go run ./cmd/proxy
+```
+
+Use the same readiness and workload checks as for Compose. The proxy exposes `/livez` and `/readyz`. The backend exposes `/healthz`.
+
+### Configuration reference
+
+Set environment variables for native processes before starting them. Compose services receive the variables declared in their [base configuration](deployments/compose.yaml) and any explicitly selected overlay. The [experiment overlay](deployments/compose.experiments.yaml) maps the runner's policy and per-backend settings into the containers.
+
+| Area | Environment variables and defaults |
+| --- | --- |
+| Proxy | `SBR_PROXY_LISTEN_ADDR`, `SBR_PROXY_BACKENDS` (comma-separated `id=http://host:port`), `SBR_PROXY_POLICY` (default `first-eligible`). |
+| Backend | `SBR_BACKEND_ID`, `SBR_BACKEND_LISTEN_ADDR`, `SBR_BACKEND_WORKERS` (4), `SBR_BACKEND_QUEUE_CAPACITY` (32 waiting requests), `SBR_BACKEND_PROCESSING_DELAY`, `SBR_BACKEND_PROCESSING_JITTER`, `SBR_BACKEND_DELAY_SEED`. |
+| Selection | `SBR_PROXY_P2C_SEED` (1), `SBR_PROXY_PEAK_EWMA_DECAY` (10s), `SBR_PROXY_PEAK_EWMA_INITIAL_RTT` (10ms). |
+| Learning | `SBR_PROXY_MAB_LATENCY_SCALE` (100ms), `SBR_PROXY_MAB_SW_WINDOW` (1,000 feedback events), `SBR_PROXY_MAB_DISCOUNT_FACTOR` (0.99), `SBR_PROXY_MAB_PENDING_PENALTY` (0.05). |
+| Health and transport | `SBR_PROXY_HEALTH_CHECK_ENABLED`, `SBR_PROXY_DIAL_TIMEOUT`, `SBR_PROXY_RESPONSE_HEADER_TIMEOUT`, `SBR_PROXY_SHUTDOWN_TIMEOUT`. |
+| Telemetry and admin | `SBR_METRICS_ADDR` (disabled when unset), `SBR_DIAGNOSTIC_SAMPLE_EVERY` (0), `SBR_BACKEND_ADMIN_ENABLED` (false), `SBR_BACKEND_ADMIN_TOKEN` (at least 16 characters when admin access is enabled). |
+
+The metrics listener is unauthenticated. Bind it to loopback or a private monitoring network. See [proxy configuration](internal/config/proxy.go), [health configuration](internal/config/health.go), and [backend configuration](internal/backend/config.go) for accepted values and validation.
+
+### Tests
+
+```sh
+go test ./...
+go vet ./...
+```
+
+Run `go test -race ./...` with a race-detector-capable Go/C toolchain. These checks do not run k6 experiments. See the [CI workflow](.github/workflows/ci.yml) for the Python orchestrator, scenario schema, and k6 configuration checks.
+
+## Experiments and findings
+
+The [Python runner](scripts/run_experiment.py) launches an isolated Compose stack, drives open-loop arrival schedules with k6, and preserves request records, timing, diagnostics, and validity metadata. Use Python 3.13 for the documented research workflow. The runner can use an installed k6 binary or invoke k6 in Docker. The historical k6 version is recorded in the [report](REPORT.md#reproducibility-and-provenance). Inspect the CLI without starting a benchmark.
+
+```sh
+python -B scripts/run_experiment.py --help
+```
+
+For a new experiment, follow the [execution guide](experiments/REPRODUCIBILITY.md#1-executing-and-repeating-benchmarks). Keep new trial output separate from archived records.
+
+The held-out study used four synthetic workloads on one Windows host connected to AC power. It reconciled 2,176,081 requests across 108 comparative trials and one separate feasibility trial, with 12 matched blocks per workload. All 109 pre-workload health snapshots were `Unknown`. The study therefore describes cold readiness while backends were eligible, before health convergence.
+
+- **Mean-Only Pending** reduced whole-trial mean successful latency in workloads A and D and improved success and 200 ms compliance during eligible application failures in B. It incurred higher extreme-tail latency than Full-Scan Peak EWMA in the evaluated tail comparisons.
+- **Full-Scan Peak EWMA** delivered lower successful-request p99.9 latency under delay-driven degradation. Its success-only RTT feedback did not learn from application HTTP 500 responses in B, where the ordinary policy continued sending substantial traffic to the failing backend while it remained eligible.
+- **Eight of nine** prespecified effects met their frozen criteria. At 160 requests/s (workload D), Mean-Only Pending improved 200 ms compliance by 0.775 percentage points. The prespecified practical threshold was 1 percentage point.
+
+These results describe the measured five-backend workloads. The study leaves universal policy rankings and guarantees of regret, convergence, or queue stability open. See the [held-out comparisons](REPORT.md#held-out-validation) and [limitations](REPORT.md#limitations-and-operational-implications).
+
+## Reproducibility and evidence access
+
+The historical measurements used frozen source revision `8d15986827f85e73ecdf2967b6c716a9067c2dbb`. The preservation audit recorded workspace HEAD `cc850fda9847f7f9cd0878cb9e1afa0c2ab138c8`. The report distinguishes subsequent remediation and working-tree changes from the code that collected the historical measurements.
+
+The report's [evidence register](REPORT.md#evidence-register) identifies the archived campaigns and records, including E9 for the held-out A–D validation. An offline package supports authorized verification. Public distribution remains pending rights, privacy, and notice clearance. Independent fixture-image rebuilding remains unverified. The [offline verification guide](experiments/REPRODUCIBILITY.md#authorized-offline-evidence) describes what authorized readers can verify.
+
+## Related work
+
+The report's [references](REPORT.md#references) cover bandits, delayed feedback, queueing, tail latency, and statistical methods. Related work on adaptive routing studies tail latency in replicated services and learning when routing decisions affect future congestion. [C3](https://www.usenix.org/conference/nsdi15/technical-sessions/presentation/suresh) · [Congested Bandits](https://proceedings.mlr.press/v162/awasthi22a.html) · [Backlogged Bandits](https://ieeexplore.ieee.org/document/10621295/)
+
+Adjacent settings include QoS-aware computing-continuum load balancing and simulated flow-shop dispatch under machine breakdowns. [QoS-Aware Load Balancing preprint](https://arxiv.org/abs/2512.18915) · [Routing under machine breakdowns](https://link.springer.com/article/10.1007/s44444-026-00128-9)

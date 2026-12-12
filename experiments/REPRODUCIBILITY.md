@@ -1,6 +1,6 @@
 # Experimentation and Reproducibility Guide
 
-This document describes the execution procedures, configuration semantics, result schemas, data-integrity rules, and sources of measurement uncertainty for benchmarking load-balancing algorithms in `self-balancing-router`.
+This guide covers benchmark execution, routing configuration, artifact schemas, and trial validity. Start with the [repository overview](../README.md) for ordinary service use and the [research report](../REPORT.md) for the historical results and evidence register.
 
 ---
 
@@ -10,17 +10,22 @@ The benchmark suite is driven by the Python experiment orchestrator located in `
 
 ### Basic Execution Command
 
+From the repository root, use Python 3.13, Docker with the Compose plugin, and either local k6 or Docker-based k6. The runner's `auto` mode prefers a local executable and falls back to the Docker image. Record the resolved k6 version when comparing new trials.
+
+This example launches a benchmark. It uses a fresh admin token and writes to a separate results directory.
+
 ```powershell
+$env:SBR_BACKEND_ADMIN_TOKEN = [guid]::NewGuid().ToString('N')
 python -B scripts/run_experiment.py `
   --scenario scenario_1_homogeneous `
   --policy round-robin `
-  --repetitions 3 `
-  --seed 42 `
   --proxy-port 18080 `
   --compose-project sbr-eval `
-  --vus-preallocated 20 `
-  --vus-max 50
+  --output-dir experiments/results/new-runs `
+  --build
 ```
+
+Use `python -B scripts/run_experiment.py --help` to inspect the CLI without running a workload.
 
 ### Command-Line Arguments
 
@@ -29,29 +34,31 @@ python -B scripts/run_experiment.py `
 | `--scenario` | `scenario_1_homogeneous` | Scenario ID, catalog index (1–8), or direct file path to scenario JSON. |
 | `--catalog` | `experiments/scenarios.json` | Path to master scenario catalog. |
 | `--policy` | `round-robin` | Pluggable proxy routing policy (e.g. `first-eligible`, `round-robin`, `least-requests`, `p2c`, `p2c-peak-ewma`, or MAB policies). |
-| `--repetitions` | `1` | Number of independent, sequential experimental trials to execute. |
+| `--repetitions` | `1` | Number of sequential repetitions. Independence depends on the chosen seed schedule. |
 | `--seed` | `42` | Base integer seed for deterministic pseudorandom number generator progression. |
 | `--output-dir` | `experiments/results` | Root output directory where isolated trial directories are written. |
-| `--compose-project`| `sbr-experiment` | Dedicated Docker Compose project name ensuring complete container isolation. |
+| `--compose-project`| `sbr-experiment` | Dedicated Docker Compose project name. Reserve it for the current runner. |
 | `--proxy-port` | `8080` | Host port on which the reverse proxy will listen. |
 | `--admin-ports` | `19091,19092,19093,19094,19095` | Comma-separated admin ports for `backend-a` through `backend-e`. |
 | `--k6-exec` | `auto` | Execution mode for Grafana k6 (`auto`, `local`, or `docker`). |
 | `--k6-compose-network` | `False` | With `--k6-exec docker`, attach k6 to the isolated trial ingress network and target the proxy by Compose service name. |
 | `--vus-preallocated`| `0` | Explicit override for preallocated virtual users (0 uses scenario recommendation). |
 | `--vus-max` | `0` | Explicit override for maximum virtual users (0 uses scenario recommendation). |
-| `--collect-observability` | `False` | Save proxy and backend Prometheus snapshots before and after the workload. |
-| `--diagnostic-sample-every` | `0` | With observability collection enabled, trace every Nth proxy request. Zero disables events. |
+| `--collect-observability` | `True` | Save proxy and backend Prometheus snapshots before and after the workload. |
+| `--diagnostic-sample-every` | `1` | Trace every Nth proxy request. Research acceptance requires every request. |
 | `--mab-pending-penalty` | `0.05` | Finite nonnegative outstanding-request coefficient, recorded in policy configuration metadata. |
 | `--bandit-trace` | `False` | Export visited arm scores and applied feedback for sampled requests. Requires positive diagnostic sampling. |
-| `--dry-run` | `False` | Validates configuration, schemas, and generates artifact skeletons without starting containers. |
+| `--build` | `False` | Rebuild Compose images before starting a trial. |
+| `--http-timeout` | `5.0` | Seconds allowed for an admin request or a k6 workload request. |
+| `--readiness-timeout` | `30.0` | Readiness polling timeout in seconds. |
+| `--raw-metrics` | `gz` | Keep gzip-compressed or plain JSON raw metrics with `gz` or `json`. `none` retains derived exports only. |
+| `--dry-run` | `False` | Validates configuration and writes artifact skeletons and index records without starting the benchmark stack or sending workload traffic. |
 
 ### Development Stack Isolation
 
-To avoid interfering with the local development stack (running on port `8080` with backend admin ports `8081`–`8085`):
-1. Always specify an alternate proxy port (e.g. `--proxy-port 18080`).
-2. The orchestrator automatically defaults backend admin ports to `19091`–`19095`.
-3. The orchestrator enforces pre-flight TCP port collision checks (`verify_no_port_conflicts`) and will refuse to start if any specified port is bound.
-4. Each trial cleans up its own containers using `docker compose -p <project> down -v --remove-orphans`, ensuring no lingering containers or networks remain.
+The base [Compose stack](../deployments/compose.yaml) publishes the proxy on loopback at port 8080 by default. The [experiment overlay](../deployments/compose.experiments.yaml) also publishes loopback backend admin ports, defaulting to 19091–19095. Use a distinct trial project and free proxy and admin ports. The runner checks for port conflicts before starting the stack.
+
+After each trial, the runner attempts `docker compose -p <project> down -v --remove-orphans` for its own project. It records cleanup failures and stops subsequent repetitions if cleanup fails.
 
 ### Constant-rate degradation and recovery
 
@@ -67,34 +74,34 @@ Run `python -B -m experiments.degradation_recovery <trial-directory>` to audit a
 
 ### Deterministic Seed Progression
 
-Experiments evaluate both stationary and non-stationary conditions using uniform random jitter on backend processing delays. To ensure independent, non-overlapping random sequences across repeated trials:
+Experiments evaluate both stationary and non-stationary conditions using uniform random jitter on backend processing delays. The runner derives seeds from the requested base seed.
 
 1. **Trial Seed Derivation:**
    For trial index $i \in \{1, 2, \dots, N\}$ with base seed $S$:
    $$\text{seed}_{\text{trial}} = S + i - 1$$
 2. **Backend Seed Derivation:**
-   Each backend instance (`backend-a` through `backend-e`) receives a distinct, non-overlapping deterministic seed:
+   Each backend instance (`backend-a` through `backend-e`) receives a distinct deterministic seed within its trial:
    $$\text{seed}_{\text{backend-}k} = \text{seed}_{\text{trial}} + k \quad \text{where } k \in \{1, 2, 3, 4, 5\}$$
-   These seeds are injected into the backend containers via `SBR_BACKEND_<ID>_DELAY_SEED`.
+   The Compose overlay maps `SBR_BACKEND_<A-E>_DELAY_SEED` to `SBR_BACKEND_DELAY_SEED` inside each backend container.
 3. **PRNG Independence:**
-   Each backend process runs its own seeded `math/rand/v2` PCG generator. Two trials run with the same seed will produce identical processing jitter samples for identical request arrivals.
+   Each backend delay model uses its own `math/rand.NewSource`. Consecutive generic trials can reuse numeric seed values on other backends. Plan disjoint sets of six seed values for independent matched blocks. Matched seeds give the same per-backend draw stream, and routing and concurrency determine which request consumes each draw. P2C uses a separate PCG sampler.
 
 ### Supported Routing Policies and Parameter Settings
 
-The orchestrator recognizes nine routing policies implemented in the Go reverse proxy:
+The orchestrator recognizes eleven routing policies implemented in the Go reverse proxy:
 
-1. **`first-eligible`**: Static benchmark selecting the first available healthy backend.
-2. **`round-robin`**: Deterministic circular rotation across healthy backends.
+1. **`first-eligible`**: Static benchmark selecting the first backend eligible to route.
+2. **`round-robin`**: Deterministic circular rotation over the current eligible list.
 3. **`least-requests`**: Dynamic concurrency-aware routing targeting the backend with the fewest active in-flight requests.
 4. **`p2c`**: Power of Two Choices picking two random candidate backends and selecting the one with fewer in-flight requests.
-   - `--p2c-seed <int>`: PRNG seed for candidate sampling (`SBR_PROXY_P2C_SEED`, default: `1`).
-5. **`p2c-peak-ewma`**: Power of Two Choices picking two candidates and choosing the lower Peak EWMA latency $\times$ in-flight score.
-   - `--p2c-seed <int>`: PRNG seed for candidate sampling (`SBR_PROXY_P2C_SEED`, default: `1`).
+   - `--p2c-seed <int>`: PRNG seed for candidate sampling (`SBR_PROXY_P2C_SEED`). The proxy defaults to `1`, and scenario runs can derive it from the trial seed.
+5. **`p2c-peak-ewma`**: Power of Two Choices picking two candidates by Peak EWMA latency multiplied by `(pending + 1)`.
+   - `--p2c-seed <int>`: PRNG seed for candidate sampling, with the same defaults as `p2c`.
    - `--peak-ewma-decay <duration>`: Aging window for Peak EWMA latency estimates (`SBR_PROXY_PEAK_EWMA_DECAY`, default: `10s`).
    - `--peak-ewma-initial-rtt <duration>`: Cold-start penalty RTT for unobserved backends (`SBR_PROXY_PEAK_EWMA_INITIAL_RTT`, default: `10ms`).
-6. **`ucb1`**: Stationary Multi-Armed Bandit using upper confidence bound exploration based on observed latencies:
+6. **`ucb1`**: Stationary Multi-Armed Bandit uses a cumulative mean of usable rewards and an upper confidence bound bonus.
    - `--mab-latency-scale <duration>` sets the scale for the reciprocal latency reward $r_t = 1 / (1 + \text{duration} / \text{latencyScale})$ (`SBR_PROXY_MAB_LATENCY_SCALE`, default `100ms`).
-7. **`sliding-window-ucb`** maintains a single FIFO window of valid rewards across all arms. Feedback enters in completion order, so delayed requests can enter after requests assigned later. When the window fills, the oldest entry expires from its arm even if that arm receives no new traffic.
+7. **`sliding-window-ucb`** maintains a single FIFO window of valid rewards across all arms. Feedback enters in application order, so delayed requests can enter after requests assigned later. When the window fills, the oldest entry expires from its arm even if that arm receives no new traffic.
    - `--mab-latency-scale <duration>` sets the reciprocal reward scale (`SBR_PROXY_MAB_LATENCY_SCALE`, default `100ms`).
    - `--mab-sw-window <int>` sets the number of valid completions retained globally (`SBR_PROXY_MAB_SW_WINDOW`, default `1000`).
 8. **`discounted-ucb`**: Non-stationary MAB using geometric discounting of past observations:
@@ -104,19 +111,22 @@ The orchestrator recognizes nine routing policies implemented in the Go reverse 
 
    $$S_i=\widehat\mu_i+\sqrt{2\ln(\max(1,N))/n_i}-\lambda p_i.$$
 
-   Here $N$ includes retained observations from temporarily ineligible backends. The pre-reservation proxy in-flight count $p_i$ includes assigned requests awaiting terminal accounting, including those whose feedback will be excluded. `SBR_PROXY_MAB_PENDING_PENALTY` and `--mab-pending-penalty` set $\lambda$, default `0.05`. They accept finite nonnegative values, including zero. Default window size is 1,000 and latency scale is 100 ms. The exploration coefficient remains two. The coefficient is exploratory and comparative performance has yet to be established.
+   Here $N$ includes retained observations from temporarily ineligible backends. The pre-reservation proxy in-flight count $p_i$ includes assigned requests awaiting terminal accounting, including those whose feedback will be excluded. `SBR_PROXY_MAB_PENDING_PENALTY` and `--mab-pending-penalty` set $\lambda$, default `0.05`. They accept finite nonnegative values, including zero. Default window size is 1,000 and latency scale is 100 ms. The exploration coefficient remains two. The [research report](../REPORT.md#empirical-results) summarizes the evaluated coefficient and workload conditions.
 
    Cold arms retain the existing selection precedence. First choose an eligible unobserved backend with no outstanding work. Otherwise maximize the adjusted score among observed arms, or choose minimum outstanding work if every eligible arm is unobserved. Configuration order resolves ties. Valid feedback enters the shared ring in application order, including delayed completions from unhealthy backends. Every terminal outcome releases its original reservation. Setting the penalty to zero reproduces Sliding-Window UCB.
 
    Local outstanding work includes service, queueing, network transfer, and terminal-accounting delay. Traffic from other proxies and cancellation propagation can separate it from physical backend queue occupancy. The score supplies no admission cap or stability guarantee. Large coefficients can make current load dominate learning.
 
+10. **`full-scan-peak-ewma`** uses the same RTT estimate and `(pending + 1)` factor, scanning all eligible backends.
+11. **`sliding-window-mean-pending`** uses the pending-aware reward window and cold-arm precedence with observed-arm score `mean_reward - lambda * pending`.
+
+Bandit feedback gives completed upstream 2xx responses a reciprocal latency reward. Eligible upstream 5xx responses, transport failures, and upstream timeouts receive zero reward. Cancellations and local forwarding deadlines are excluded.
+
 ### Policy Equivalence and Fairness
 
-To guarantee that comparisons between routing policies are scientifically valid:
-- **Identical Scenario Definitions:** All policies consume the exact same arrival-rate stages, timeline boundaries, and degradation/recovery events.
-- **Identical Upstream Transport:** All policies run within the same Go proxy infrastructure, using identical HTTP connection pool limits, timeouts, and health check intervals.
-- **Identical Backend Capacities:** Backend worker pool sizes (4 workers) and FIFO queue capacities (32 requests) are identical across all policy evaluations.
-- **Trial Isolation:** Containers are completely stopped and recreated between trials, resetting all in-memory routing policy state (e.g. EWMA latency estimates, active connection counters, bandit arm weights) and backend queues.
+Match arrival schedules, events, transport configuration, instrumentation, and per-backend capacity across policies within each experimental condition. Worker and queue capacity may differ across conditions. The runner verifies the live limits through authenticated admin readback. Use `--build` to refresh images that lack capacity readback. A newly created stack starts with fresh queues and routing state.
+
+Proxy readiness means an eligible backend exists. `Unknown` backends are eligible while probes establish backend health. Record health convergence separately if a warm-start protocol requires it. The current proxy supports ordinary HTTP streaming within its forwarding and I/O deadlines and accepts up to 512 active forwarded requests. It rejects protocol upgrades and CONNECT tunnels.
 
 ---
 
@@ -125,16 +135,16 @@ To guarantee that comparisons between routing policies are scientifically valid:
 Every trial creates an isolated directory:
 `experiments/results/<scenario-id>/<policy>/run-XXX/`
 
-The directory contains 9 standardized artifacts:
+A complete run normally includes the following artifacts. Invalid, partial, and dry runs may lack workload files. Instrumented trials add the diagnostics described below.
 1. `metadata.json` — Environment, tool versions, seeds, git SHA, timing parameters, and policy configuration.
 2. `scenario.json` — Full scenario specification used for the trial.
-3. `compose.override.yaml` — Exact Docker Compose environment overrides injected into containers.
+3. `compose.override.yaml` — Saved trial-scoped policy and instrumentation overrides. The runner passes service settings and the admin token through the Compose environment.
 4. `events.json` — Administrative events planned vs actual execution records.
-5. `k6-summary.json` — Native k6 execution summary report.
+5. `k6-summary.json` — Structured summary exported by the workload script's k6 `handleSummary` function.
 6. `k6-output.log` — Raw stdout and stderr from k6 workload generator.
 7. `requests.csv` — Timestamped request-level observations.
 8. `metrics.json` — Derived trial-level summary statistics.
-9. `raw-metrics.json.gz` — Compressed raw diagnostic metrics export from k6.
+9. `raw-metrics.json.gz` — Raw k6 diagnostic export stored as gzip by default, as `raw-metrics.json` with `--raw-metrics json`, or omitted with `--raw-metrics none`.
 
 ### `requests.csv` Column Specification
 
@@ -145,14 +155,14 @@ The directory contains 9 standardized artifacts:
 | 0 | `request_index` | Integer | Monotonic zero-based request observation index. |
 | 1 | `timestamp_iso` | String | ISO 8601 UTC timestamp of request completion from k6 metric point. |
 | 2 | `elapsed_seconds` | Float | Elapsed wall-clock seconds from workload start to request completion. |
-| 3 | `duration_ms` | Float | End-to-end HTTP request duration in milliseconds. |
+| 3 | `duration_ms` | Float | k6 request duration in milliseconds, including sending, waiting, and receiving. |
 | 4 | `status_code` | Integer | HTTP response status code (0 for transport/network error). |
 | 5 | `outcome` | String | Classification: `success`, `overload_503`, `http_error`, or `transport_error`. |
 | 6 | `is_success` | Boolean | `True` only for HTTP 200 responses. |
 | 7 | `is_overload` | Boolean | `True` for HTTP 503 responses. |
-| 8 | `is_transport_error`| Boolean | `True` for connection resets, dial timeouts, or status 0. |
+| 8 | `is_transport_error`| Boolean | `True` when the k6 response status is 0. |
 | 9 | `backend_id` | String | Serving backend identifier (`backend-a` through `backend-e`) when directly observable from response body; empty string `""` on errors or when unobservable. |
-| 10 | `overload_origin` | String | For HTTP 503: `backend` (queue full), `proxy` (no healthy routes), or `unknown`. Empty string for non-503. |
+| 10 | `overload_origin` | String | For HTTP 503: `backend` (queue full), `proxy` (routing unavailable or at the forwarding limit), or `unknown`. Empty string for non-503. |
 | 11 | `phase` | String | Workload timeline phase: `warmup`, `measurement`, or `cooldown`. |
 | 12 | `interval` | String | Dynamic event timeline interval based on request dispatch time (e.g. `baseline`, `degradation:backend-b`, `recovery:backend-b`, `steady_state`). |
 | 13 | `spans_boundary` | Boolean | `True` if request dispatch interval differs from request completion interval. |
@@ -162,19 +172,18 @@ The directory contains 9 standardized artifacts:
 
 ### HTTP 503 Overload Origin Classification
 
-HTTP 503 responses can originate from two distinct architectural boundaries:
+The workload classifies HTTP 503 responses using their body.
 - **Backend Overload (`backend`):** The backend worker pool was busy and its FIFO queue reached capacity. The backend returned HTTP 503 with JSON payload `{"error":"backend overloaded"}`.
-- **Proxy Routing Unavailable (`proxy`):** The reverse proxy was unable to route the request (e.g., all backends unready or policy selected no candidate). The proxy returned HTTP 503 with plain text `request routing is unavailable\n`.
+- **Proxy Routing Unavailable (`proxy`):** The reverse proxy was unable to route the request (e.g., the registry has no eligible backend, the policy returns no candidate, or the forwarding limit is reached). The proxy returned HTTP 503 with plain text `request routing is unavailable\n`.
 - **Unknown (`unknown`):** An HTTP 503 was received without definitive body evidence (e.g. empty response or intermediary gateway error).
 
 Both `requests.csv` (`overload_origin`) and `metrics.json` (`outcomes.overload_503_breakdown`) report this breakdown.
 
 ### Latency Distribution Separation
 
-To maintain scientific validity:
-- `latency_ms.successful_requests`: Computes count, mean, min, p50, p90, p95, p99, and max **strictly on successful HTTP 200 responses**.
-- `latency_ms.all_requests`: Computes latency over all responses, including fast error rejections.
-- Fast rejections (e.g. immediate 503 queue overflows or connection resets) execute in $<2\text{ms}$. Pooling them into the successful latency distribution would artificially depress average latency during periods of severe backend degradation.
+Use `latency_ms.successful_requests` for HTTP 200 latency and `latency_ms.all_requests` for the distribution that includes failures and fast rejections. Client k6 duration measures sending, waiting, and receiving. Connection acquisition, DNS, and connection setup fall outside that measure. Proxy success metrics instead cover completed upstream 2xx responses.
+
+Scheduled 200 ms compliance divides HTTP 200 responses at or below 200 ms by nominal arrivals. Deadline goodput divides those completions by the scheduled interval in seconds. Estimated dispatch times and nominal phase boundaries can place slightly more arrivals in a phase than its nominal count. Keep that denominator when interpreting the result.
 
 ---
 
@@ -185,7 +194,7 @@ To maintain scientific validity:
 | Metric | Semantics |
 |---|---|
 | `sbr_proxy_requests_total{status}` | Completed application requests by classified HTTP status. Status `0` represents no observed final upstream status for canceled or interrupted requests. If headers arrived before an interruption, the label can reflect the upstream status. Use a counter rate for request throughput. |
-| `sbr_proxy_request_outcomes_total{outcome}` | Completed application requests by outcome. `transport_failure` and `upstream_timeout` classify proxy-generated `502` and `504`. `unavailable` marks proxy-generated `503`, while an upstream `503` carries `upstream_response`. |
+| `sbr_proxy_request_outcomes_total{outcome}` | Completed application requests by outcome. `transport_failure` classifies proxy-generated `502`. `upstream_timeout` and `forwarding_deadline` distinguish upstream timeout and local forwarding deadline outcomes even when both produce `504`. `unavailable` marks proxy-generated `503`, while an upstream `503` carries `upstream_response`. |
 | `sbr_proxy_request_duration_seconds`, `sbr_proxy_successful_request_duration_seconds` | Fixed-bucket histograms for all terminal requests and completed upstream `2xx` responses. Duration spans assignment through forwarding-handler termination, or local routing for a local error. Buckets are cumulative and range from 1 ms to 30 s, with an overflow bucket. |
 | `sbr_proxy_routed_requests_total{backend}` | Assignments per configured backend, including assignments that later fail. |
 | `sbr_proxy_backend_in_flight{backend}` | Currently outstanding assignments per backend. |
@@ -201,7 +210,7 @@ Metrics exclude health and administrative traffic. Labels are bounded by configu
 
 Each record has a UTC wall-clock timestamp, a service identity, a schema version (currently `1`), and event fields. Join records by `event.request_id`. The sequence suffix gives proxy selection order within a process. Proxy `backend_selected` events contain the selected backend and an in-flight snapshot taken before reserving that request. `request_completed` events report status, outcome and duration in nanoseconds. Local routing errors have a completion record only. Backend `queue_admitted`, `queue_rejected` and `work_completed` events record queue and worker occupancy, outcome and available waiting or processing times. A proxy failure before backend admission can leave a proxy-only trace. Use per-process order and monotonic durations for short timing comparisons, since cross-process timestamps rely on clock alignment and output may arrive out of order. These events expose queue and routing behavior without exposing per-arm bandit scores.
 
-For an instrumented trial, add `--collect-observability --diagnostic-sample-every 100` to the normal experiment command. Use `--build` to rebuild images after instrumentation changes. Each new trial retains `observability-before-<service>.prom` and `observability-after-<service>.prom`. With sampling enabled it also retains `diagnostic-events.jsonl`. The `observability` section in `metadata.json` records schema version, sampling, collection timestamps, export counts, reported drops and errors. `complete` requires both snapshots from every service and, when sampling, matching event counts and a clean shutdown summary from each service. Existing artifacts and trial validity criteria still apply. Missing diagnostics are tracked independently of workload validity.
+The runner defaults to `--collect-observability --diagnostic-sample-every 1`. For operational sampling, a value such as `100` reduces event volume and makes the run ineligible for research acceptance. Use `--build` to rebuild images after instrumentation changes. With observability enabled, a complete trial retains `observability-before-<service>.prom` and `observability-after-<service>.prom`. With sampling enabled it also retains `diagnostic-events.jsonl`. The `observability` section in `metadata.json` records schema version, sampling, collection timestamps, export counts, reported drops and errors. `complete` requires both snapshots from every service and, when sampling, matching event counts and a clean shutdown summary from each service. A run can pass the workload checks while missing the diagnostics required for research acceptance.
 
 For a MAB mechanism study, add `--bandit-trace` to a trial with positive diagnostic sampling. The corresponding proxy option is `SBR_PROXY_BANDIT_TRACE=true` and defaults to off. Sampled selections record the decision branch and the effective counts, means, and scores of arms visited by the selector. An unobserved arm has no usable mean or score. The cold-arm branch can return before visiting later arms. The selection's in-flight snapshot precedes reservation. A correlated `bandit_feedback` record follows reward application or exclusion. Its monotonic age is measured from assignment through the feedback callback. Selection and feedback share a per-process order assigned under the routing lock.
 
@@ -209,7 +218,7 @@ For `sliding-window-ucb-pending`, each visited arm retains its original UCB `sco
 
 If multiplication by an extreme finite coefficient exceeds float64 range, diagnostic penalty values saturate at the maximum finite float64 and mark `pending.saturated=true`. The selector compares UCB differences against coefficient times pending-count differences, preserving ranking when absolute score representations overflow or lose small differences at equal load. Replay checks the finite representation and verifies the ranking from the original components.
 
-Use `python -B -m experiments.analysis.mab_diagnostics <trial-directory>` on a complete every-request degradation/recovery trace with the standard backend and policy settings. The audit reconciles k6, proxy and backend counters, replays feedback to check score components, and verifies selection against recorded scores and pending work. It emits one JSON summary per trial. The detailed trace uses the existing bounded event queue and adds one record per sampled assigned request plus the visited score components. Rerun an otherwise matched control with the detail flag off when measuring its overhead.
+Use `python -B -m experiments.analysis.mab_diagnostics <trial-directory>` on a complete every-request degradation/recovery trace with supported settings. The pending-aware and Mean-Only paths reconstruct rewards, retained means and selection independently. Legacy replay checks score components under standard settings and ranks recorded scores. Report that replay scope in any analysis. The detail option adds an event and visited scores for each sampled assignment.
 
 The same command supports the pending policy on that fixture and reads its recorded coefficient, window, and latency scale from `metadata.json`. Its independent replay reconstructs window insertion and eviction, original UCB components, pre-reservation loads, penalties, adjusted scores, cold branches, and tie-breaking. Exact replay requires every-request sampling, zero drops, complete feedback, and matching operational counters. The programmatic `check_bandit` verifier also accepts explicit window size, latency scale, coefficient, and configured backend IDs for controlled integration traces.
 
@@ -233,19 +242,13 @@ The enabled Least Requests trial and the Sliding-Window UCB smoke trial (`slidin
 
 ## 4. Trial Validity Criteria
 
-The `DataValidator` automatically verifies each completed trial against strict integrity checks. A trial is marked `valid: true` in `metadata.json` only if all criteria pass:
+For completed runs, `workload_valid` combines the data checks with errors encountered during collection. `research_valid` also requires timing and evidence reconciliation. The legacy `valid` field mirrors `research_valid` for executed trials. A successful dry run can have `valid: true` and `research_valid: false`.
 
-1. **Artifact Completeness:** All 7 required artifact files must exist on disk and be non-empty.
-2. **Workload Integrity (Offered Load):** `dropped_iterations == 0` in both `k6-summary.json` and `metrics.json`. Any dropped iterations indicate VU starvation in k6, invalidating the offered open-loop load.
-3. **Cross-Artifact Count Equality:** The total request count in `requests.csv`, `metrics.json`, and `k6-summary.json` must match exactly ($N_{\text{CSV}} = N_{\text{metrics}} = N_{\text{summary}}$).
-4. **Latency Bounds and Non-Negativity:** All latency metrics must be finite, non-negative ($duration \ge 0.0$), and within plausible execution bounds ($\le 600,000\text{ms}$).
-5. **Distribution Consistency:**
-   - $\sum \text{status\_distribution} = N_{\text{total}}$
-   - $\sum \text{outcome\_distribution} = N_{\text{total}}$
-   - $\sum \text{overload\_503\_breakdown} = N_{503}$
-   - Latency sample count for successful requests equals $N_{\text{successful}}$.
-6. **Administrative Event Verification:** All scheduled events in `events.json` must record `success: true` and `verified: true` with administrative latency $< 5.0\text{s}$.
-7. **Failure Preservation:** If any check fails, the trial is marked `valid: false` with explicit failure reasons recorded in `metadata.json`. All trial files are preserved on disk for post-mortem analysis.
+1. **Workload checks.** The [data validator](orchestrator/data.py) checks required artifacts, zero k6 dropped iterations, matching request counts and distributions, finite latency values, and verified scheduled events.
+2. **Timing checks.** The [integrity verifier](orchestrator/integrity.py) requires a k6 start marker aligned within 10 ms. Admin triggers must be within 100 ms of schedule and receive acknowledgement within 100 ms of the trigger. Authenticated readback verifies the applied configuration.
+3. **Evidence reconciliation.** The verifier checks request wall and monotonic timing, reconciles raw observations, CSV, k6 summary, and operational counters, and compares offered counts to nominal arrivals within three requests per executor. It requires both snapshots for all six processes and lossless every-request diagnostics. Legitimate unsuccessful responses remain in the record.
+
+The runner records encountered failures and preserves available artifacts for inspection. Sampled traces, disabled metrics, and omitted raw exports are useful for some operational checks and do not qualify for research acceptance. Historical manifests retain their original protocols and dispositions.
 
 ---
 
@@ -253,80 +256,77 @@ The `DataValidator` automatically verifies each completed trial against strict i
 
 ### Deterministic Components
 - **Workload Schedule:** Open-loop arrival rates, stage durations, and target RPS are constant-arrival schedules generated deterministically by k6.
-- **Backend Delays and Jitter:** When seeded via `SBR_BACKEND_<ID>_DELAY_SEED`, delay generation uses deterministic uniform pseudorandom sampling.
+- **Backend Delays and Jitter:** When seeded via `SBR_BACKEND_DELAY_SEED`, delay generation uses deterministic uniform pseudorandom sampling.
 - **Administrative Event Schedules:** Trigger offsets are specified relative to workload start.
 
 ### Nondeterministic Components
 - **Goroutine and OS Thread Scheduling:** Go runtime preemption and OS kernel thread scheduling introduce variance in request processing order and reverse proxy lock acquisition.
-- **Network Stack Dynamics:** Loopback TCP socket buffers, TCP handshake latency, and kernel packet switching inside Docker bridge networks (`bridge` driver) introduce non-zero transport jitter ($\pm 0.5\text{ms}$ to $\pm 3\text{ms}$).
-- **Timer Resolution:** Windows sub-millisecond timer resolution differs slightly from Linux monotonic timers (`CLOCK_MONOTONIC`).
+- **Network and timer behavior:** Connection reuse, host timer behavior, and Docker networking can vary across runs and platforms.
 
 ### Workload-Start Synchronization Uncertainty
 
-The orchestrator synchronizes administrative event schedules with the k6 workload start using an iteration 0 token emitted over stdout or an ephemeral HTTP webhook:
-- **Stdout Token Synchronization:** k6 iteration 0 emits `[SBR_WORKLOAD_START] {"timestamp_ms": ...}`. The orchestrator records both the process wall-clock time and monotonic clock. Pipe latency between k6 and the Python reader thread is measured and recorded in `metadata["timing_summary"]["synchronization"]` (typical uncertainty: $\pm 1\text{ms}$ to $\pm 5\text{ms}$).
-- **Webhook Synchronization:** k6 makes an HTTP GET request to `host.docker.internal:<ephemeral-port>/start` (typical uncertainty: $\pm 2\text{ms}$).
-- **Fallback Launch Time:** If the start token is not received within 20s, the orchestrator falls back to process launch time with uncertainty bounded by the timeout window ($20\text{s}$).
+The first k6 iteration of `stage_0` or `ramping_workload` emits a `[SBR_WORKLOAD_START]` marker with a wall-clock timestamp. The runner records the marker against its wall and monotonic clocks and saves synchronization diagnostics under `timing_summary.synchronization` in `metadata.json`. A missing or misaligned marker prevents scheduled admin changes and fails research timing verification. The k6 launch time remains available as a fallback for diagnostic timestamps.
 
 ### Request Timestamp Semantics and Boundary Spanning
 
 k6 metrics points record the timestamp at **request completion** ($t_{\text{completion}}$). The orchestrator derives the request dispatch time as:
 $$t_{\text{dispatch}} = t_{\text{completion}} - \frac{\text{duration\_ms}}{1000.0}$$
 
-- **Interval Alignment:** Requests are assigned to experimental intervals based on **dispatch time**, reflecting the state of the system when the proxy routing decision was made.
-- **Boundary-Spanning Requests:** Requests where $t_{\text{dispatch}} < T_{\text{event}} < t_{\text{completion}}$ span an event boundary (e.g. dispatched during baseline, completed after degradation). These are explicitly tagged with `spans_boundary = True` in `requests.csv` and counted under `timing_semantics.total_boundary_spanning_requests` in `metrics.json`.
+- **Interval Alignment:** Requests are assigned to experimental intervals using **estimated client dispatch time**. Request-level proxy diagnostics provide the routing decision timestamp.
+- **Boundary-Spanning Requests:** Requests whose estimated dispatch and completion fall into different intervals span a boundary. These are explicitly tagged with `spans_boundary = True` in `requests.csv` and counted under `timing_semantics.total_boundary_spanning_requests` in `metrics.json`.
 
 ---
 
-## 6. Persistent Experiment History and Research Journal
+## 6. Experiment History and Offline Analysis
 
-The experimental infrastructure automatically maintains a permanent, IDE-accessible research catalog under `experiments/results/`.
+The orchestrator maintains an experiment catalog under the configured results root, which defaults to `experiments/results/`.
 
 ### Unique Per-Trial Directories
-Every experimental trial is assigned a non-colliding sequential directory:
+For each sequential trial, the runner allocates a fresh directory under the results root.
 `experiments/results/<scenario-id>/<policy>/run-XXX/`
-- Existing trials are never overwritten.
-- Cleanups, container teardowns, and repeated runs preserve all previous results.
+Use a results root dedicated to new runs. Preserve archived trial directories and their indexes as evidence.
 
 ### Automated Experiment Index (`index.json` & `INDEX.md`)
 The orchestrator maintains two index representations in `experiments/results/`:
 1. `index.json`: Structured, machine-readable catalog of all trials, listing timestamps, scenario IDs, routing policies, validity status, total requests, success rates, latency statistics, and relative directory paths.
-2. `INDEX.md`: A human-readable Markdown table designed for immediate viewing and navigation within VS Code, featuring direct clickable links to each trial directory.
+2. `INDEX.md`: A Markdown table with relative links to trial directories.
 
-To rebuild or refresh the index across all historical runs discovered on disk:
+To rebuild the index for a writable results copy, point `--output-dir` to that copy. This command rewrites its index.
 ```powershell
-python -B scripts/run_experiment.py --rebuild-index
+python -B scripts/run_experiment.py --rebuild-index --output-dir experiments/results/new-runs
 ```
 
 ### Research Journal (`JOURNAL.md`)
-`experiments/results/JOURNAL.md` maintains a permanent log of hypotheses, configuration changes, empirical observations, and conclusions across evaluation sessions.
+The journal records new experiment notes and hypotheses under the chosen results root.
 - Pass `--hypothesis "..."` to record scientific expectations into trial metadata and the journal.
 - Pass `--note "..."` to attach observations or anomaly notes to the journal entry.
-- Direct Markdown editing is encouraged for multi-round analysis and post-mortem syntheses.
 
 ### Recreate the matched campaign analysis
 
-Run the analysis from the repository root. The offline command uses existing trial data and
-can point to a local archive with `--results-root <path>`. Use Python 3.13 with the pinned
-plotting requirements in a dedicated environment.
+Run from the repository root with Python 3.13 and the [pinned plotting requirements](analysis/requirements.txt). Set `--results-root` to a writable authorized working copy that contains the original relative input paths. The command writes reports and updates the analysis index under that root.
 
 #### PowerShell (Windows)
+
 ```powershell
+$resultsRoot = Read-Host 'Path to the writable authorized results copy'
 $analysisEnv = Join-Path $env:TEMP 'sbr-analysis-py313'
-python -m venv $analysisEnv
+py -3.13 -m venv $analysisEnv
 & (Join-Path $analysisEnv 'Scripts/python.exe') -m pip install -r experiments/analysis/requirements.txt
-& (Join-Path $analysisEnv 'Scripts/python.exe') -B -m experiments.analysis
+& (Join-Path $analysisEnv 'Scripts/python.exe') -B -m experiments.analysis --results-root $resultsRoot
 ```
 
-#### Bash (Linux / macOS)
+#### Bash
+
 ```bash
-python3 -m venv /tmp/sbr-analysis-py313
-/tmp/sbr-analysis-py313/bin/pip install -r experiments/analysis/requirements.txt
-/tmp/sbr-analysis-py313/bin/python -B -m experiments.analysis
+read -r -p 'Path to the writable authorized results copy: ' results_root
+analysis_env=$(mktemp -d)
+python3.13 -m venv "$analysis_env"
+"$analysis_env/bin/python" -m pip install -r experiments/analysis/requirements.txt
+"$analysis_env/bin/python" -B -m experiments.analysis --results-root "$results_root"
 ```
 
-Each execution gets a unique directory under `experiments/results/analysis/matched-campaigns/`.
-The analysis index at `experiments/results/analysis/INDEX.md` links to the Markdown reports.
+Each execution gets a unique directory under `analysis/matched-campaigns/` within the selected results root.
+The analysis index at `analysis/INDEX.md` links to the Markdown reports.
 Each report has a trial and aggregate CSV, JSON comparisons, provenance with file hashes, and
 SVG and PNG versions of all figures. The original experiment index, journal and trial artifacts
 serve as read-only inputs.
@@ -345,26 +345,26 @@ dispatch estimates, and backend event timing separately.
 ## 7. Raw Measurement Archiving and Backup Procedures
 
 ### Raw Metrics Preservation and Gzip Compression
-k6 emits high-resolution diagnostic points (`sbr_request_observation`). To preserve complete raw data without consuming excessive disk space:
-- `--raw-metrics gz` (Default): Compresses `raw-metrics.json` into `raw-metrics.json.gz` using standard gzip (typically 90–95% compression ratio). Preserves all raw timestamps, durations, and diagnostic tags for offline reproduction while saving storage.
+
+k6 emits request-level diagnostic points (`sbr_request_observation`). Choose how the runner retains them.
+- `--raw-metrics gz` (Default): Compresses `raw-metrics.json` into `raw-metrics.json.gz` using standard gzip. This retains the original raw timestamps, durations, and tags.
 - `--raw-metrics json`: Retains the full uncompressed `raw-metrics.json` file.
-- `--raw-metrics none`: Discards raw points after CSV/metrics derivation (only if storage is strictly constrained).
+- `--raw-metrics none`: Discards raw points after CSV/metrics derivation. This prevents research acceptance.
 
 ### Keeping Results Excluded from Git
-To keep the Git repository lightweight, `experiments/results/` is excluded via the root `.gitignore`.
 
-### Backing Up and Archiving Research History
-To create an independent archive of all experimental data, indexes, and journals:
+The root [ignore rules](../.gitignore) exclude `experiments/results/`. Preserve the original relative paths, file bytes, and checksum manifests in controlled archival storage. Verify copied evidence before relying on it.
 
-#### PowerShell (Windows)
-```powershell
-$timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
-Compress-Archive -Path experiments/results -DestinationPath "experiments-archive-$timestamp.zip"
+### Authorized offline evidence
+
+The [evidence register](../REPORT.md#evidence-register) identifies the historical campaigns, including E9 at `independent-validation/20261211-holdout/`. The held-out study reconciled 2,176,081 requests from 108 comparative trials and one feasibility trial with 12 matched blocks per workload. The measurements used source revision `8d15986827f85e73ecdf2967b6c716a9067c2dbb`. The preservation audit recorded workspace HEAD `cc850fda9847f7f9cd0878cb9e1afa0c2ab138c8`. The maintained runner includes later remediation outside the measured source identity.
+
+From the root of the authorized portable package, use Python to check the sealed files.
+
+```sh
+python -I -B verify_files.py
 ```
 
-#### Bash / Linux / macOS
-```bash
-tar -czf "experiments-archive-$(date +%Y%m%d-%H%M%S).tar.gz" experiments/results/
-```
+The package instructions cover optional offline reconstruction to a separate writable destination. Checksum verification establishes the identity of the packaged inputs. Independent fixture-image rebuilding remains unverified. Public access to the package, raw records, or pinned binaries remains pending rights, privacy, and notice clearance. Supplementary archives named in the report or the [figure guide](../docs/research/FIGURES.md) require separate authorized access. Historical performance was measured on one Windows host connected to AC power.
 
 
