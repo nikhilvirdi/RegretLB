@@ -6,7 +6,6 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import logging
 import re
-import socketserver
 import threading
 import time
 from typing import Optional
@@ -102,8 +101,9 @@ class SyncCoordinator:
                 # Quantify synchronization uncertainty
                 if method == "stdout" and wall_time is not None:
                     # Pipe latency between k6 iteration 0 and Python stdout consumer
-                    lag_ms = max(0.0, (now_wall - wall_time) * 1000.0)
-                    self.sync_uncertainty_ms = round(lag_ms, 2)
+                    lag = now_wall - wall_time
+                    self.workload_start_monotonic -= lag
+                    self.sync_uncertainty_ms = abs(lag) * 1000.0
                 elif method == "webhook":
                     self.sync_uncertainty_ms = 2.0  # Local loopback HTTP round-trip
                 else:
@@ -123,12 +123,13 @@ class SyncCoordinator:
         """
         signaled = self.started_event.wait(timeout)
         with self._lock:
-            if not signaled:
+            if not signaled and not self.started_event.is_set():
                 now_mono = fallback_monotonic if fallback_monotonic is not None else time.monotonic()
                 self.workload_start_monotonic = now_mono
                 self.workload_start_wall = time.time()
                 self.sync_method = "fallback"
                 self.sync_uncertainty_ms = round(timeout * 1000.0, 2)
+                self.started_event.set()
                 logger.warning(
                     "Workload start signal not received within %.1fs; falling back to launch time (uncertainty +/-%.1fs)",
                     timeout,

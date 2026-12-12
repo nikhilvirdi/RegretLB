@@ -72,6 +72,7 @@ class K6Runner:
         max_vus: int = 0,
         method: Optional[str] = None,
         docker_network: Optional[str] = None,
+        container_id_file: Optional[Path] = None,
     ) -> Tuple[List[str], Dict[str, str]]:
         """Constructs the k6 execution command line and environment."""
         resolved_method = method or self.resolve_execution_method()
@@ -102,18 +103,26 @@ class K6Runner:
         else:
             # Docker execution
             proxy_url = "http://proxy:8080" if docker_network else f"http://host.docker.internal:{proxy_port}"
-            # Path inside container workspace
-            try:
-                rel_summary = summary_output_path.resolve().relative_to(self.repo_root.resolve())
-                container_summary = f"/workspace/{rel_summary.as_posix()}"
-            except ValueError:
-                container_summary = f"/workspace/experiments/results/{scenario_id}/{policy}/k6-summary.json"
+            roots = {}
+
+            def mounted(path):
+                path = path.resolve()
+                directory = roots.setdefault(path.parent, f"/trial-{len(roots)}")
+                return f"{directory}/{path.name}"
+
+            container_summary = mounted(summary_output_path)
+            container_scenario = mounted(scenario_file) if scenario_file is not None else None
+            container_raw = mounted(raw_metrics_output_path) if raw_metrics_output_path is not None else None
 
             cmd = ["docker", "run", "--rm"]
+            if container_id_file is not None:
+                cmd.extend(["--cidfile", str(container_id_file.resolve())])
             if docker_network:
                 cmd.extend(["--network", docker_network])
+            for host, directory in roots.items():
+                cmd.extend(["-v", f"{host}:{directory}"])
             cmd += [
-                "-v", f"{self.repo_root.resolve()}:/workspace",
+                "-v", f"{self.repo_root.resolve()}:/workspace:ro",
                 "-w", "/workspace",
                 "-e", f"SBR_SCENARIO={scenario_id}",
                 "-e", f"SBR_PROXY_URL={proxy_url}",
@@ -122,28 +131,27 @@ class K6Runner:
                 "-e", f"SBR_SUMMARY_OUTPUT={container_summary}",
                 "-e", f"SBR_SYNC_URL={sync_url}",
             ]
-            if scenario_file is not None:
-                try:
-                    rel_sc = scenario_file.resolve().relative_to(self.repo_root.resolve())
-                    container_sc = f"/workspace/{rel_sc.as_posix()}"
-                except ValueError:
-                    container_sc = str(scenario_file.resolve())
-                cmd.extend(["-e", f"SBR_SCENARIO_FILE={container_sc}"])
+            if container_scenario is not None:
+                cmd.extend(["-e", f"SBR_SCENARIO_FILE={container_scenario}"])
             if preallocated_vus > 0:
                 cmd.extend(["-e", f"SBR_VUS_PREALLOCATED={preallocated_vus}"])
             if max_vus > 0:
                 cmd.extend(["-e", f"SBR_VUS_MAX={max_vus}"])
 
             cmd.extend([self.docker_image, "run"])
-            if raw_metrics_output_path is not None:
-                try:
-                    rel_raw = raw_metrics_output_path.resolve().relative_to(self.repo_root.resolve())
-                    container_raw = f"/workspace/{rel_raw.as_posix()}"
-                except ValueError:
-                    container_raw = f"/workspace/experiments/results/{scenario_id}/{policy}/raw-metrics.json"
+            if container_raw is not None:
                 cmd.extend(["-o", f"json={container_raw}"])
             cmd.append(f"/workspace/{workload_rel.as_posix()}")
             return cmd, os.environ.copy()
+
+    def remove_container(self, cidfile: Path) -> None:
+        """Remove only the detached client from this attempt, if Docker still owns it."""
+        container_id = cidfile.read_text(encoding="ascii").strip()
+        if len(container_id) != 64 or any(char not in "0123456789abcdef" for char in container_id):
+            raise ValueError("Invalid k6 container identifier")
+        completed = subprocess.run(["docker", "rm", "-f", container_id], capture_output=True, text=True, timeout=10)
+        if completed.returncode != 0 and "No such container" not in completed.stderr:
+            raise RuntimeError("Unable to remove this trial's k6 container")
 
     def run_workload(
         self,

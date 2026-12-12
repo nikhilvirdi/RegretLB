@@ -6,16 +6,14 @@ timing interval alignment, 503 overload origin classification, and data integrit
 
 import csv
 import json
-import math
 from pathlib import Path
 import shutil
 import tempfile
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from experiments.orchestrator.config import (
     DEFAULT_ADMIN_PORTS,
-    DEFAULT_PROXY_PORT,
     ExperimentConfig,
     PortConflictError,
     load_scenario,
@@ -24,20 +22,11 @@ from experiments.orchestrator.config import (
 )
 from experiments.orchestrator.data import (
     REQUESTS_CSV_COLUMNS,
-    VALID_OUTCOMES,
-    VALID_OVERLOAD_ORIGINS,
     DataCollector,
     DataValidator,
     IntervalTimeline,
 )
-from experiments.orchestrator.runner import (
-    ExperimentRunner,
-    get_docker_version,
-    get_git_commit,
-    get_k6_version,
-    resolve_run_dir,
-)
-from experiments.orchestrator.sync import SyncCoordinator
+from experiments.orchestrator.runner import ExperimentRunner, resolve_run_dir
 
 
 class TestReproducibilityAndValidation(unittest.TestCase):

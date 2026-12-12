@@ -8,7 +8,6 @@ trial isolation, and credential redaction without requiring Docker or k6.
 
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
-import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -17,30 +16,20 @@ import time
 import unittest
 from unittest.mock import MagicMock, patch
 
-from experiments.orchestrator.admin import AdminClient, EventExecutionRecord
+from experiments.orchestrator.admin import AdminClient
 from experiments.orchestrator.cli import build_parser, parse_admin_ports
 from experiments.orchestrator.config import (
-    DEFAULT_ADMIN_PORTS,
-    DEFAULT_PROXY_PORT,
     SUPPORTED_POLICIES,
     ExperimentConfig,
-    PortConflictError,
     ValidationError,
-    is_port_in_use,
     load_scenario,
     normalize_policy,
     resolve_repo_root,
     validate_scenario,
-    verify_no_port_conflicts,
 )
 from experiments.orchestrator.docker import DockerLifecycle
-from experiments.orchestrator.k6 import K6ExecutionResult, K6Runner
-from experiments.orchestrator.runner import (
-    ExperimentRunner,
-    TrialResult,
-    get_git_commit,
-    resolve_run_dir,
-)
+from experiments.orchestrator.k6 import K6Runner
+from experiments.orchestrator.runner import ExperimentRunner, resolve_run_dir
 from experiments.orchestrator.sync import SyncCoordinator, parse_workload_start
 
 

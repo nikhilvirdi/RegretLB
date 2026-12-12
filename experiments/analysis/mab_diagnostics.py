@@ -9,7 +9,6 @@ import json
 import re
 from math import fsum, isclose, isfinite, log, sqrt
 from pathlib import Path
-from statistics import mean
 from sys import float_info
 
 from ..degradation_recovery import (
@@ -123,9 +122,12 @@ def check_bandit(selections, policy, scale_ms, window_size=1000, pending_penalty
             request_ids.add(selected["request_id"])
             outcome = completed["outcome"]
             status = feedback["upstream_status"]
-            require(outcome in ("upstream_response", "transport_failure", "upstream_timeout", "canceled", "interrupted")
+            require(outcome in ("upstream_response", "transport_failure", "upstream_timeout", "canceled", "interrupted",
+                                "forwarding_deadline")
                     and (outcome != "upstream_response" or status >= 100)
-                    and completed["status"] == {"transport_failure": 502, "upstream_timeout": 504}.get(outcome, status),
+                    and (outcome != "forwarding_deadline" or status == 0)
+                    and completed["status"] == {"transport_failure": 502, "upstream_timeout": 504,
+                                                 "forwarding_deadline": 504}.get(outcome, status),
                     "Completion status or outcome contradicts original upstream status")
         expected = feedback_reward(completed, scale_ms, feedback.get("upstream_status"))
         require(feedback["applied"] == (expected is not None) and (

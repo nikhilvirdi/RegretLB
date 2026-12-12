@@ -193,6 +193,10 @@ def main():
     args = parser.parse_args()
 
     # Load Schema
+    if jsonschema is None:
+        print("[ERROR] jsonschema is required for scenario validation. Install jsonschema==4.26.0.")
+        return 1
+
     schema = None
     if os.path.exists(args.schema):
         with open(args.schema, "r", encoding="utf-8") as f:
@@ -215,8 +219,6 @@ def main():
                 print(f"[OK] Master catalog {args.catalog} matches JSON schema")
             except jsonschema.ValidationError as e:
                 all_errors.append(f"Catalog schema validation error: {e.message}")
-        else:
-            print("[WARN] jsonschema package not installed, skipping JSON Schema validation")
 
         scenarios = catalog.get("scenarios", [])
         if len(scenarios) != 8:

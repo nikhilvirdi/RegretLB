@@ -4,11 +4,13 @@ Maintains automatically updated index.json, INDEX.md, and JOURNAL.md
 under experiments/results/ for IDE accessibility and auditability.
 """
 
+from contextlib import contextmanager
 import datetime
 import json
 import logging
 import os
 from pathlib import Path
+import tempfile
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger("sbr.orchestrator.history")
@@ -33,16 +35,34 @@ class ExperimentHistory:
     def _ensure_results_dir(self) -> None:
         self.results_root.mkdir(parents=True, exist_ok=True)
 
+    @contextmanager
+    def _index_lock(self):
+        self._ensure_results_dir()
+        with (self.results_root / ".history.lock").open("a+b") as lock:
+            if os.name == "nt":
+                import msvcrt
+
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            yield
+
     def load_index(self) -> Dict[str, Any]:
         """Loads index.json or returns an empty catalog structure."""
         if self.index_json_path.is_file():
             try:
                 with open(self.index_json_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                    if isinstance(data, dict) and "trials" in data:
+                    if isinstance(data, dict) and isinstance(data.get("trials"), list) and all(
+                        isinstance(row, dict) for row in data["trials"]
+                    ):
                         return data
-            except Exception as e:
-                logger.warning("Failed to parse %s: %s; re-initializing index.", self.index_json_path, e)
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"Cannot read {self.index_json_path}; rebuild from trial metadata") from exc
+            raise ValueError(f"Invalid {self.index_json_path}; rebuild from trial metadata")
 
         return {
             "version": "1.0",
@@ -60,16 +80,26 @@ class ExperimentHistory:
         trials = index_data.get("trials", [])
         index_data["total_trials"] = len(trials)
         index_data["valid_trials"] = sum(1 for t in trials if t.get("valid") is True)
-        index_data["invalid_trials"] = len(trials) - index_data["valid_trials"]
+        index_data["dry_runs"] = sum(1 for t in trials if t.get("dry_run") is True)
+        index_data["invalid_trials"] = len(trials) - index_data["valid_trials"] - index_data["dry_runs"]
 
         # Write index.json
-        with open(self.index_json_path, "w", encoding="utf-8") as f:
-            json.dump(index_data, f, indent=2)
+        self._replace(self.index_json_path, json.dumps(index_data, indent=2))
+        self._replace(self.index_md_path, self.render_index_markdown(index_data))
 
-        # Render INDEX.md
-        md_content = self.render_index_markdown(index_data)
-        with open(self.index_md_path, "w", encoding="utf-8") as f:
-            f.write(md_content)
+    @staticmethod
+    def _replace(path, content):
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+                temporary = Path(stream.name)
+                stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
 
     def render_index_markdown(self, index_data: Dict[str, Any]) -> str:
         """Renders an IDE-accessible Markdown table of all trials."""
@@ -86,6 +116,7 @@ class ExperimentHistory:
             f"- **Total Trials:** {total}",
             f"- **Valid Trials:** {valid_cnt} (`PASS`)",
             f"- **Invalid / Failed Trials:** {invalid_cnt} (`FAIL`)",
+            f"- **Dry Runs:** {index_data.get('dry_runs', 0)} (`DRY RUN`)",
             f"- **Last Updated:** `{updated}`",
             "",
             "| Date / Time (UTC) | Scenario | Policy | Run | Status | Reqs | Success % | Mean (ms) | P99 (ms) | Directory | Notes / Reason |",
@@ -101,7 +132,7 @@ class ExperimentHistory:
             policy = t.get("routing_policy", "")
             run_name = t.get("run_name", "")
             is_valid = t.get("valid", False)
-            status_badge = "**PASS**" if is_valid else "*FAIL*"
+            status_badge = "DRY RUN" if t.get("dry_run") else "**PASS**" if is_valid else "*FAIL*"
             reqs = t.get("total_requests", 0)
             succ_pct = f"{t.get('success_rate', 0.0) * 100:.1f}%" if reqs > 0 else "0.0%"
 
@@ -176,7 +207,8 @@ class ExperimentHistory:
             "run_name": run_dir.name,
             "random_seed": metadata.get("random_seed"),
             "git_commit": metadata.get("git_commit"),
-            "valid": metadata.get("valid", False),
+            "valid": not metadata.get("dry_run", False) and metadata.get("valid", False),
+            "dry_run": metadata.get("dry_run", False),
             "failure_reason": metadata.get("failure_reason"),
             "duration_seconds": metadata.get("duration_seconds", 0.0),
             "total_requests": total_reqs,
@@ -190,25 +222,17 @@ class ExperimentHistory:
             "hypothesis": hypothesis or metadata.get("hypothesis"),
         }
 
-        index_data = self.load_index()
-        trials = index_data.get("trials", [])
-
-        # Idempotently update if matching trial_id exists; otherwise append
-        updated = False
-        for i, existing in enumerate(trials):
-            if existing.get("trial_id") == trial_id or existing.get("relative_dir") == rel_dir:
-                trials[i] = entry
-                updated = True
-                break
-
-        if not updated:
-            trials.append(entry)
-
-        index_data["trials"] = trials
-        self.save_index(index_data)
-
-        # Update Markdown research journal
-        self.append_journal_entry(entry, metadata)
+        with self._index_lock():
+            index_data = self.load_index()
+            trials = index_data["trials"]
+            for i, existing in enumerate(trials):
+                if existing.get("relative_dir") == rel_dir:
+                    trials[i] = entry
+                    break
+            else:
+                trials.append(entry)
+                self.append_journal_entry(entry, metadata)
+            self.save_index(index_data)
 
         return entry
 
@@ -268,6 +292,8 @@ class ExperimentHistory:
         rel_dir = entry.get("relative_dir", "").replace("\\", "/")
         is_valid = entry.get("valid", False)
         status_tag = "VALID (PASS)" if is_valid else f"INVALID (FAIL: {entry.get('failure_reason')})"
+        if entry.get("dry_run"):
+            status_tag = "DRY RUN"
 
         lines = [
             f"### [{ts[:19].replace('T', ' ')}] `{sc_id}` | Policy: `{policy}` | `{run_name}`",
@@ -308,6 +334,10 @@ class ExperimentHistory:
         Discovers all existing trial directories under results_root, reads metadata.json and
         metrics.json, and completely rebuilds index.json and INDEX.md.
         """
+        with self._index_lock():
+            return self._scan_and_rebuild()
+
+    def _scan_and_rebuild(self) -> int:
         self._ensure_results_dir()
         discovered: List[Dict[str, Any]] = []
 
@@ -363,7 +393,8 @@ class ExperimentHistory:
                     "run_name": run_dir.name,
                     "random_seed": meta.get("random_seed"),
                     "git_commit": meta.get("git_commit"),
-                    "valid": meta.get("valid", False),
+                    "valid": not meta.get("dry_run", False) and meta.get("valid", False),
+                    "dry_run": meta.get("dry_run", False),
                     "failure_reason": meta.get("failure_reason"),
                     "duration_seconds": meta.get("duration_seconds", 0.0),
                     "total_requests": total_reqs,

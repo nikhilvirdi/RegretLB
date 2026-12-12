@@ -147,6 +147,21 @@ class AdminClient:
                     f"got delay={current.get('processing_delay')}, jitter={current.get('processing_jitter')}"
                 )
 
+    def verify_capacity(self, requested: Dict[str, Dict[str, int]]) -> Dict[str, Dict[str, int]]:
+        """Read the actual worker pool limits through the authenticated admin API."""
+        effective = {}
+        for backend, capacity in requested.items():
+            current = self.get_workload(backend)
+            for field, expected in capacity.items():
+                observed = current.get(field)
+                if type(observed) is not int or observed != expected:
+                    raise RuntimeError(
+                        f"Backend {backend} effective {field} differs from scenario ({expected}); "
+                        "check the Compose settings and rebuild the backend image for capacity readback"
+                    )
+            effective[backend] = {field: current[field] for field in capacity}
+        return effective
+
     def execute_event(
         self,
         event: Dict[str, Any],

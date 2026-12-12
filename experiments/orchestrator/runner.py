@@ -2,11 +2,11 @@
 Experiment trial runner and metadata persister.
 """
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 import datetime
+from decimal import Decimal
 import json
 import logging
-import os
 from pathlib import Path
 import platform
 import subprocess
@@ -19,11 +19,28 @@ from .config import ExperimentConfig, resolve_repo_root
 from .data import DataCollector, DataValidator, IntervalTimeline
 from .docker import DockerLifecycle
 from .history import ExperimentHistory
+from .integrity import timing_errors, verify_evidence
 from .k6 import K6ExecutionResult, K6Runner
 from .observability import SCHEMA_VERSION, collect_events, collect_metrics, compose_observability, utc_now
 from .sync import SyncCoordinator
 
 logger = logging.getLogger("sbr.orchestrator.runner")
+
+
+def requested_capacity(backends, admin_ports):
+    expected = {f"backend-{letter}" for letter in "abcde"}
+    if set(backends) != expected or set(admin_ports) != expected:
+        raise ValueError("Scenario and admin ports must identify backend-a through backend-e")
+    requested = {}
+    for backend, config in backends.items():
+        fields = {}
+        for key, minimum, maximum in (("workers", 1, 1024), ("queue_capacity", 0, 65536)):
+            value = config.get(key, {"workers": 4, "queue_capacity": 32}[key])
+            if type(value) is not int or not minimum <= value <= maximum:
+                raise ValueError(f"{backend}.{key} must be an integer from {minimum} to {maximum}")
+            fields[key] = value
+        requested[backend] = fields
+    return requested
 
 
 def get_git_commit(repo_root: Path) -> Optional[str]:
@@ -43,6 +60,15 @@ def get_git_commit(repo_root: Path) -> Optional[str]:
     except Exception:
         pass
     return None
+
+
+def source_tree_dirty(repo_root: Path) -> Optional[bool]:
+    try:
+        summary = subprocess.check_output(["git", "status", "--porcelain"], cwd=repo_root, text=True, timeout=2.0,
+                                          stderr=subprocess.DEVNULL)
+        return bool(summary.strip())
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def get_docker_version() -> Optional[str]:
@@ -103,10 +129,11 @@ def resolve_run_dir(base_dir: Path, scenario_id: str, policy: str) -> Path:
     while True:
         run_name = f"run-{idx:03d}"
         candidate = target_parent / run_name
-        if not candidate.exists():
+        try:
             candidate.mkdir(parents=True, exist_ok=False)
             return candidate
-        idx += 1
+        except FileExistsError:
+            idx += 1
 
 
 @dataclass
@@ -165,6 +192,7 @@ class ExperimentRunner:
             "backend-e": trial_seed + 5,
         }
         backends_cfg = scenario.get("backends", {})
+        capacity = requested_capacity(backends_cfg, self.config.admin_ports)
         proxy_policy_env = self.config.get_proxy_policy_env()
 
         metadata: Dict[str, Any] = {
@@ -175,6 +203,7 @@ class ExperimentRunner:
             "random_seed": trial_seed,
             "backend_seeds": backend_seeds,
             "git_commit": git_sha,
+            "source_tree_dirty": source_tree_dirty(self.repo_root) if git_sha is not None else None,
             "versions": {
                 "python": platform.python_version(),
                 "docker": docker_ver,
@@ -191,6 +220,8 @@ class ExperimentRunner:
             "backend_configurations": {
                 "baseline": backends_cfg,
                 "seeds": backend_seeds,
+                "requested_capacity": capacity,
+                "effective_capacity": None,
             },
             "configuration": {
                 "proxy_port": self.config.proxy_port,
@@ -235,6 +266,7 @@ class ExperimentRunner:
             logger.info("Dry run mode: validating without starting infrastructure.")
             metadata["valid"] = True
             metadata["dry_run"] = True
+            metadata["research_valid"] = False
             metadata["end_time"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
             metadata["duration_seconds"] = 0.0
 
@@ -335,6 +367,9 @@ class ExperimentRunner:
             "SBR_BACKEND_E_DELAY_SEED": str(trial_seed + 5),
         }
         env.update(proxy_policy_env)
+        for backend, fields in capacity.items():
+            prefix = f"SBR_{backend.upper().replace('-', '_')}"
+            env.update({f"{prefix}_{field.upper()}": str(value) for field, value in fields.items()})
 
         # Write trial-scoped compose override ensuring policy settings reach proxy
         override_file = run_dir / "compose.override.yaml"
@@ -364,6 +399,9 @@ class ExperimentRunner:
         events_recorded: List[EventExecutionRecord] = []
         k6_result: Optional[K6ExecutionResult] = None
         summary_data: Optional[Dict] = None
+        k6_proc = None
+        stream_thread = None
+        cidfile = None
         failure_reasons: List[str] = []
         backends_cfg = scenario.get("backends", {})
         scheduled_events = list(scenario.get("events", []))
@@ -371,13 +409,11 @@ class ExperimentRunner:
 
         interrupted = False
         try:
-            # 0. Ensure clean starting state (no stale containers from interrupted runs)
+            # Clear stale containers from interrupted trials.
             docker_lifecycle.ensure_clean_state()
 
-            # 1. Start Docker deployment
             docker_lifecycle.start(build=self.config.docker_build)
 
-            # 2. Wait until healthy
             docker_lifecycle.wait_until_healthy(
                 proxy_port=self.config.proxy_port,
                 admin_ports=self.config.admin_ports,
@@ -385,21 +421,16 @@ class ExperimentRunner:
                 timeout=self.config.readiness_timeout,
             )
 
-            # 3. Apply baseline configuration
             backends_cfg = scenario.get("backends", {})
             admin_client.apply_baseline(backends_cfg)
+            metadata["backend_configurations"]["effective_capacity"] = admin_client.verify_capacity(capacity)
             if observability is not None:
                 collect_metrics(docker_lifecycle, run_dir, services, "before", observability)
 
-            # 4. Start synchronization server
-            sync_coord.start_server()
-            is_docker_k6 = (k6_method == "docker")
-            sync_url = sync_coord.get_sync_url(is_docker=is_docker_k6)
-
-            # 5. Build and launch k6 workload
             summary_path = run_dir / "k6-summary.json"
             log_path = run_dir / "k6-output.log"
             raw_metrics_path = run_dir / "raw-metrics.json"
+            cidfile = run_dir / "k6-container.cid" if k6_method == "docker" else None
             trial_scenario_file = run_dir / "scenario.json"
             with open(trial_scenario_file, "w", encoding="utf-8") as f:
                 json.dump(scenario, f, indent=2)
@@ -409,14 +440,15 @@ class ExperimentRunner:
                 proxy_port=self.config.proxy_port,
                 policy=policy,
                 summary_output_path=summary_path,
-                sync_url=sync_url,
+                sync_url="",
                 scenario_file=trial_scenario_file,
                 raw_metrics_output_path=raw_metrics_path,
-                http_timeout=f"{int(self.config.http_timeout)}s",
+                http_timeout=f"{Decimal(str(self.config.http_timeout)):f}s",
                 preallocated_vus=self.config.vus_preallocated,
                 max_vus=self.config.vus_max,
                 method=k6_method,
                 docker_network=f"{self.config.compose_project}_ingress" if self.config.k6_compose_network else None,
+                container_id_file=cidfile,
             )
 
             launch_monotonic = time.monotonic()
@@ -443,14 +475,16 @@ class ExperimentRunner:
             stream_thread = threading.Thread(target=read_k6_stream, daemon=True)
             stream_thread.start()
 
-            # 6. Wait for workload start signal
             workload_start_mono = sync_coord.wait_for_start(
                 timeout=20.0,
                 fallback_monotonic=launch_monotonic,
             )
 
-            # 7. Execute scheduled administrative events
-            for idx, ev in enumerate(scheduled_events):
+            # Skip scheduled changes when the workload clock cannot be verified.
+            timing_verified = not timing_errors(sync_coord, [], [])
+            if not timing_verified:
+                failure_reasons.append("Workload start is missing or outside the 10 ms synchronization tolerance")
+            for idx, ev in enumerate(scheduled_events if timing_verified else []):
                 target_offset = float(ev.get("timestamp_seconds", 0.0))
                 intended_mono = workload_start_mono + target_offset
 
@@ -477,8 +511,7 @@ class ExperimentRunner:
                         f"Administrative event {idx} ({rec.action} on {rec.target}) failed: {err_detail}"
                     )
 
-            # 8. Wait for k6 completion
-            # Allow scenario duration + 30s buffer
+            # Allow 30 seconds beyond the scenario duration for k6 to exit.
             scenario_duration = float(scenario.get("duration_seconds", 60.0))
             k6_timeout = max(30.0, scenario_duration + 30.0)
 
@@ -538,16 +571,20 @@ class ExperimentRunner:
                 logger.exception("Error during trial execution")
 
         finally:
-            sync_coord.close()
-
             try:
+                try:
+                    if k6_proc is not None and k6_proc.poll() is None:
+                        k6_proc.kill()
+                        k6_proc.wait(timeout=10)
+                finally:
+                    if cidfile is not None and cidfile.is_file():
+                        self.k6_runner.remove_container(cidfile)
+                if stream_thread is not None:
+                    stream_thread.join(timeout=2)
+                    if stream_thread.is_alive():
+                        failure_reasons.append("k6 stdout reader did not finish")
                 if observability is not None:
                     collect_metrics(docker_lifecycle, run_dir, services, "after", observability)
-                try:
-                    if backends_cfg:
-                        admin_client.apply_baseline(backends_cfg)
-                except Exception:
-                    pass
                 if observability is not None:
                     if self.config.diagnostic_sample_every:
                         collect_events(docker_lifecycle, run_dir, services, self.config.diagnostic_sample_every, observability)
@@ -557,8 +594,15 @@ class ExperimentRunner:
                     observability["finished_at"] = utc_now()
                     if observability["errors"]:
                         logger.warning("Incomplete observability export: %s", "; ".join(observability["errors"]))
+            except (RuntimeError, OSError, subprocess.SubprocessError, ValueError) as exc:
+                failure_reasons.append(f"Trial collection or process cleanup failed: {type(exc).__name__}")
+                metadata["cleanup_failed"] = True
             finally:
-                docker_lifecycle.stop()
+                try:
+                    docker_lifecycle.stop()
+                except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+                    failure_reasons.append(admin_client.redact(f"Trial teardown failed: {exc}"))
+                    metadata["cleanup_failed"] = True
 
         # Finalize metadata
         trial_end_wall = time.time()
@@ -573,7 +617,7 @@ class ExperimentRunner:
             "sync_method": sync_coord.sync_method,
             "events_scheduled": len(scheduled_events),
             "events_executed": len(events_recorded),
-            "max_scheduling_drift_seconds": max(drifts) if drifts else 0.0,
+            "max_scheduling_drift_seconds": max(map(abs, drifts)) if drifts else 0.0,
             "mean_scheduling_drift_seconds": (sum(drifts) / len(drifts)) if drifts else 0.0,
             "max_request_latency_seconds": max(latencies) if latencies else 0.0,
             "mean_request_latency_seconds": (sum(latencies) / len(latencies)) if latencies else 0.0,
@@ -581,7 +625,7 @@ class ExperimentRunner:
                 "method": sync_coord.sync_method,
                 "uncertainty_estimate_ms": round(sync_coord.sync_uncertainty_ms, 2),
                 "description": (
-                    "Sub-millisecond k6 iteration 0 timestamp synchronized via stdout"
+                    "k6 first-executor iteration 0 timestamp synchronized via stdout"
                     if sync_coord.sync_method == "stdout"
                     else "Synchronized via HTTP webhook"
                     if sync_coord.sync_method == "webhook"
@@ -590,8 +634,7 @@ class ExperimentRunner:
             },
         }
 
-        metadata["valid"] = (len(failure_reasons) == 0)
-        metadata["failure_reason"] = "; ".join(failure_reasons) if failure_reasons else None
+        metadata["workload_completed"] = k6_result is not None and k6_result.returncode == 0
 
         # Write events.json
         events_file = run_dir / "events.json"
@@ -617,7 +660,8 @@ class ExperimentRunner:
         )
 
         # Write metadata.json (initial before validation)
-        metadata["valid"] = (len(failure_reasons) == 0)
+        metadata["valid"] = False
+        metadata["research_valid"] = False
         metadata["failure_reason"] = "; ".join(failure_reasons) if failure_reasons else None
         meta_file = run_dir / "metadata.json"
         with open(meta_file, "w", encoding="utf-8") as f:
@@ -630,15 +674,21 @@ class ExperimentRunner:
             policy=policy,
             trial_index=trial_index,
         )
-        if not is_data_valid:
-            for err in data_errors:
-                if err not in failure_reasons:
-                    failure_reasons.append(err)
-
-            metadata["valid"] = False
-            metadata["failure_reason"] = "; ".join(failure_reasons) if failure_reasons else None
-            with open(meta_file, "w", encoding="utf-8") as f:
-                json.dump(metadata, f, indent=2)
+        for err in data_errors:
+            if err not in failure_reasons:
+                failure_reasons.append(err)
+        metadata["workload_valid"] = is_data_valid and not failure_reasons
+        research_errors = timing_errors(sync_coord, scheduled_events, events_recorded)
+        if metadata["workload_valid"] and not research_errors:
+            evidence_errors, clocks = verify_evidence(run_dir, scenario, start_wall, self.config.http_timeout,
+                                                      observability, summary_data)
+            research_errors.extend(evidence_errors)
+            metadata["timing_summary"].update(clocks)
+        failure_reasons.extend(research_errors)
+        metadata["research_valid"] = metadata["valid"] = not failure_reasons
+        metadata["failure_reason"] = "; ".join(failure_reasons) or None
+        with open(meta_file, "w", encoding="utf-8") as f:
+            json.dump(metadata, f, indent=2)
 
         # Record trial into persistent experiment history and research journal
         metrics_file = run_dir / "metrics.json"
@@ -688,4 +738,6 @@ class ExperimentRunner:
         for i in range(1, self.config.repetitions + 1):
             res = self.run_trial(trial_index=i)
             results.append(res)
+            if res.metadata.get("cleanup_failed"):
+                break
         return results

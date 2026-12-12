@@ -8,7 +8,7 @@
     to running grafana/k6 via Docker.
 
 .PARAMETER Scenario
-    Scenario ID, index (1-7), or filename (default: "scenario_1_homogeneous").
+    Scenario ID, 1-based catalog index, or filename (default: "scenario_1_homogeneous").
 
 .PARAMETER ProxyUrl
     Base URL of the running proxy service (default: "http://127.0.0.1:8080").

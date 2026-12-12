@@ -144,6 +144,17 @@ class BanditDiagnosticTest(unittest.TestCase):
                                         eligible=[["a"]]*3 + [["a", "b"]]*3)
         check_bandit(rows, PENDING_POLICY, .000001, window_size=3, pending_penalty=.05, backend_ids=backends)
 
+    def test_local_forwarding_deadline_is_valid_excluded_feedback(self):
+        rows, ids = pending_history([("a", 0, 200)])
+        trace = rows[0][2]
+        trace["request_completed"][1].update(status=504, outcome="forwarding_deadline")
+        feedback = trace["bandit_feedback"][1]["feedback"]
+        feedback.update(upstream_status=0, reward=0, applied=False)
+        check_bandit(rows, PENDING_POLICY, 100, pending_penalty=.05, backend_ids=ids)
+        feedback["applied"] = True
+        with self.assertRaises(ValueError):
+            check_bandit(rows, PENDING_POLICY, 100, pending_penalty=.05, backend_ids=ids)
+
     def test_pending_feedback_replay_and_corruption(self):
         backend = "a"
         def decision(order, load, observed):

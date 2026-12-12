@@ -5,7 +5,7 @@ from math import comb
 from statistics import mean, median, stdev
 
 from .data import BACKENDS, FAILURES
-from ..orchestrator.data import compute_latency_stats, parse_iso_to_epoch
+from ..orchestrator.data import compute_latency_stats
 
 BIN_SECONDS = 5
 EVENT_WINDOW = (-15, 30)

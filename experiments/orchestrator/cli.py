@@ -16,10 +16,9 @@ from .config import (
     ExperimentConfig,
     ValidationError,
     load_scenario,
-    normalize_policy,
     resolve_repo_root,
 )
-from .runner import ExperimentRunner, TrialResult
+from .runner import ExperimentRunner
 
 
 def parse_admin_ports(arg: str) -> Dict[str, int]:
@@ -205,8 +204,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Scans experiments/results/ and rebuilds index.json and INDEX.md from disk",
     )
-    parser.add_argument("--collect-observability", action="store_true", help="Save proxy and backend metrics snapshots")
-    parser.add_argument("--diagnostic-sample-every", type=int, default=0, help="Trace every Nth proxy request (0 disables events)")
+    parser.add_argument("--collect-observability", action=argparse.BooleanOptionalAction, default=True,
+                        help="Save proxy and backend metrics snapshots")
+    parser.add_argument("--diagnostic-sample-every", type=int, default=1,
+                        help="Trace every Nth proxy request (research acceptance requires 1)")
     parser.add_argument("--bandit-trace", action="store_true", help="Export score and feedback records for sampled MAB requests")
     parser.add_argument(
         "--dry-run",

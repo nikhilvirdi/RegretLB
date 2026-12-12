@@ -28,7 +28,6 @@ import {
   formatSummaryReport,
 } from './config.js';
 
-// 1. Initialization Context: load scenario from catalog or explicit scenario file
 let selectedScenario;
 if (__ENV.SBR_SCENARIO_FILE) {
   const fileContent = open(__ENV.SBR_SCENARIO_FILE).replace(/^\uFEFF/, '');
@@ -45,11 +44,10 @@ if (__ENV.SBR_SCENARIO_FILE) {
 }
 export const options = buildK6Options(selectedScenario, __ENV);
 
-// 3. Resolve target endpoint
 const targetURL = constructTargetURL(__ENV.SBR_PROXY_URL, __ENV.SBR_REQUEST_PATH);
 const httpTimeout = __ENV.SBR_HTTP_TIMEOUT || '10s';
 
-// 4. Custom metrics to distinguish overload from normal completion
+// Track backend, proxy, and unattributed overload separately.
 const successfulRequests = new Counter('sbr_successful_requests');
 const overloadRequests503 = new Counter('sbr_overload_requests_503');
 const backendOverload503 = new Counter('sbr_backend_overload_503');
@@ -77,7 +75,8 @@ let syncSignalSent = false;
 export default function () {
   if (!syncSignalSent) {
     syncSignalSent = true;
-    if (exec.scenario.iterationInTest === 0) {
+    if (exec.scenario.iterationInTest === 0 &&
+        (exec.scenario.name === 'stage_0' || exec.scenario.name === 'ramping_workload')) {
       const syncPayload = {
         event: 'sbr_workload_started',
         timestamp_ms: Date.now(),
@@ -112,9 +111,9 @@ export default function () {
   const backendID = extractBackendID(res.status, res.body);
   const overloadOrigin = classify503Origin(res.status, res.body);
 
-  // Record individual observation sample with rich diagnostic tags
   requestObservation.add(res.timings.duration, {
     status: `${res.status}`,
+    executor: exec.scenario.name,
     outcome: classification,
     backend_id: backendID,
     overload_origin: overloadOrigin,

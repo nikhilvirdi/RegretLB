@@ -2,7 +2,6 @@
 Docker Compose lifecycle and health polling for isolated experiment deployments.
 """
 
-import json
 import logging
 import os
 from pathlib import Path
@@ -105,9 +104,9 @@ class DockerLifecycle:
                 timeout=timeout,
             )
             if proc.returncode != 0:
-                logger.warning("Docker compose down returned code %d: %s", proc.returncode, proc.stderr.strip())
-        except Exception as e:
-            logger.warning("Error during Docker Compose teardown: %s", e)
+                raise RuntimeError(f"Docker Compose teardown exited {proc.returncode} for project '{self.project}'")
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"Docker Compose teardown timed out for project '{self.project}'") from exc
 
     def wait_until_healthy(
         self,
@@ -154,7 +153,7 @@ class DockerLifecycle:
                     unready_targets[b_id] = f"error={type(e).__name__}"
 
             if not unready_targets:
-                logger.info("All services healthy (proxy and 5 backend administrative endpoints ready).")
+                logger.info("Proxy is eligible to route and all backend admin endpoints are reachable.")
                 return
 
             time.sleep(poll_interval)

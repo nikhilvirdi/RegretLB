@@ -6,8 +6,6 @@ timeline alignment, failure classification, and integrity validation.
 
 import csv
 import json
-import math
-import os
 from pathlib import Path
 import shutil
 import tempfile

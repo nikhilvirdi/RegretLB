@@ -332,13 +332,15 @@ class ExperimentConfig:
     mab_discount_factor: Optional[float] = None
     mab_pending_penalty: float = 0.05
     docker_build: bool = False
-    collect_observability: bool = False
-    diagnostic_sample_every: int = 0
+    collect_observability: bool = True
+    diagnostic_sample_every: int = 1
     bandit_trace: bool = False
     k6_compose_network: bool = False
 
     def __post_init__(self):
         self.routing_policy = normalize_policy(self.routing_policy)
+        if not math.isfinite(self.http_timeout) or self.http_timeout <= 0:
+            raise ValidationError("HTTP timeout must be a finite positive number of seconds")
         if self.repetitions < 1:
             raise ValidationError(f"Repetitions must be >= 1, got {self.repetitions}")
         if self.k6_exec not in ("auto", "local", "docker"):
