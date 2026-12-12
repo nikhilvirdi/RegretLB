@@ -1,5 +1,8 @@
 .git
 .local-notes
+.local-research
+AGENTS.md
+exploratory-pilot-datasets.zip
 .idea
 .vscode
 **/.env
