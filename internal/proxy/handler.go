@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -15,11 +16,21 @@ import (
 
 type diagnosticKey struct{}
 
+const maxForwardingRequests = 512
+const forwardingTimeout = 60 * time.Second
+
+var errForwardingDeadline = errors.New("forwarding deadline exceeded")
+
 func handler(registry *Registry, policy routingPolicy, upstreams map[string]*httputil.ReverseProxy, tracker *requestTracker, observer Observer, logger *slog.Logger) http.Handler {
 	return instrumentedHandler(registry, policy, upstreams, tracker, observer, logger, nil, nil, false)
 }
 
 func instrumentedHandler(registry *Registry, policy routingPolicy, upstreams map[string]*httputil.ReverseProxy, tracker *requestTracker, observer Observer, logger *slog.Logger, metrics *proxyMetrics, events *telemetry.Events, banditTrace bool) http.Handler {
+	return limitedHandler(registry, policy, upstreams, tracker, observer, logger, metrics, events, banditTrace, maxForwardingRequests, forwardingTimeout)
+}
+
+func limitedHandler(registry *Registry, policy routingPolicy, upstreams map[string]*httputil.ReverseProxy, tracker *requestTracker, observer Observer, logger *slog.Logger, metrics *proxyMetrics, events *telemetry.Events, banditTrace bool, maxActive int, timeout time.Duration) http.Handler {
+	active := make(chan struct{}, maxActive)
 	// Selection sees each reservation and, for observing policies, the release
 	// and resulting policy update together.
 	var assignmentMu sync.Mutex
@@ -94,7 +105,7 @@ func instrumentedHandler(registry *Registry, policy routingPolicy, upstreams map
 		ok(w, r)
 	})
 
-	assign := func() (*httputil.ReverseProxy, int, Observation, string, string) {
+	assign := func(admitted bool) (*httputil.ReverseProxy, int, Observation, string, string) {
 		assignmentMu.Lock()
 		defer assignmentMu.Unlock()
 
@@ -106,6 +117,9 @@ func instrumentedHandler(registry *Registry, policy routingPolicy, upstreams map
 		var observation Observation
 		if metrics != nil || id != "" {
 			observation.StartedAt = time.Now()
+		}
+		if !admitted {
+			return nil, 0, observation, id, ""
 		}
 		candidates := registry.Eligible()
 		if len(candidates) == 0 {
@@ -158,7 +172,19 @@ func instrumentedHandler(registry *Registry, policy routingPolicy, upstreams map
 			mux.ServeHTTP(w, r)
 			return
 		}
-		upstream, index, observation, id, failure := assign()
+		// Tunnels escape net/http's read, write and shutdown deadlines after hijacking.
+		if r.Method == http.MethodConnect || r.Header.Get("Upgrade") != "" {
+			http.Error(w, "HTTP tunnels and upgrades are unsupported", http.StatusNotImplemented)
+			return
+		}
+		admitted := false
+		select {
+		case active <- struct{}{}:
+			admitted = true
+			defer func() { <-active }()
+		default:
+		}
+		upstream, index, observation, id, failure := assign(admitted)
 		if upstream == nil {
 			if !observation.StartedAt.IsZero() {
 				observation.Outcome = unavailable
@@ -179,6 +205,9 @@ func instrumentedHandler(registry *Registry, policy routingPolicy, upstreams map
 		}
 		requestObserver := defaultObserver
 		requestFinish := finish
+		ctx, cancel := context.WithTimeoutCause(r.Context(), timeout, errForwardingDeadline)
+		defer cancel()
+		r = r.WithContext(ctx)
 		if id != "" {
 			r = r.WithContext(context.WithValue(r.Context(), diagnosticKey{}, id))
 			requestObserver = observe(id)

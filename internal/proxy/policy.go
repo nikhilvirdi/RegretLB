@@ -98,24 +98,7 @@ type leastRequestsPolicy struct {
 }
 
 func (p leastRequestsPolicy) Select(candidates []Backend) (Backend, bool) {
-	if len(candidates) == 0 {
-		return Backend{}, false
-	}
-	best := candidates[0]
-	minimum, ok := p.tracker.InFlight(best.ID)
-	if !ok {
-		return Backend{}, false
-	}
-	for _, candidate := range candidates[1:] {
-		count, ok := p.tracker.InFlight(candidate.ID)
-		if !ok {
-			return Backend{}, false
-		}
-		if count < minimum {
-			best, minimum = candidate, count
-		}
-	}
-	return best, true
+	return p.tracker.leastLoaded(candidates)
 }
 
 type p2cPolicy struct {
@@ -131,16 +114,7 @@ func (p *p2cPolicy) Select(candidates []Backend) (Backend, bool) {
 		return candidates[0], true
 	}
 	i, j := p.sample(len(candidates))
-	first, second := candidates[i], candidates[j]
-	firstCount, firstOK := p.tracker.InFlight(first.ID)
-	secondCount, secondOK := p.tracker.InFlight(second.ID)
-	if !firstOK || !secondOK {
-		return Backend{}, false
-	}
-	if secondCount < firstCount {
-		return second, true
-	}
-	return first, true
+	return p.tracker.leastLoaded([]Backend{candidates[i], candidates[j]})
 }
 
 type p2cSampler struct {

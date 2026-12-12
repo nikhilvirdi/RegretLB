@@ -27,12 +27,11 @@ func defaultProcessor(ctx context.Context, req requestInfo) (response, error) {
 }
 
 type workTask struct {
-	ctx      context.Context
-	req      requestInfo
-	done     chan workResult
-	elem     *list.Element
-	canceled bool
-	trace    *workTrace
+	ctx   context.Context
+	req   requestInfo
+	done  chan workResult
+	elem  *list.Element
+	trace *workTrace
 }
 
 type workResult struct {
@@ -172,7 +171,6 @@ func (p *Pool) cancelQueued(task *workTask) {
 	if task.elem != nil {
 		p.queue.Remove(task.elem)
 		task.elem = nil
-		task.canceled = true
 		p.queueRemoval(task, "canceled")
 	}
 }
@@ -232,7 +230,6 @@ func (p *Pool) CancelQueue(err error) {
 		task := elem.Value.(*workTask)
 		p.queue.Remove(elem)
 		task.elem = nil
-		task.canceled = true
 		p.queueRemoval(task, "shutdown")
 		select {
 		case task.done <- workResult{err: err}:
@@ -254,7 +251,6 @@ func (p *Pool) Close() {
 		task := elem.Value.(*workTask)
 		p.queue.Remove(elem)
 		task.elem = nil
-		task.canceled = true
 		p.queueRemoval(task, "shutdown")
 		select {
 		case task.done <- workResult{err: ErrShutdown}:

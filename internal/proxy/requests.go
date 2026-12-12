@@ -64,6 +64,24 @@ func (t *requestTracker) InFlight(id string) (int, bool) {
 	return t.load[index].Count, true
 }
 
+func (t *requestTracker) leastLoaded(candidates []Backend) (Backend, bool) {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	var best Backend
+	minimum := 0
+	for _, candidate := range candidates {
+		index, exists := t.byID[candidate.ID]
+		if !exists {
+			return Backend{}, false
+		}
+		count := t.load[index].Count
+		if best.ID == "" || count < minimum {
+			best, minimum = candidate, count
+		}
+	}
+	return best, best.ID != ""
+}
+
 // Snapshot copies all counts under one read lock, in configuration order.
 func (t *requestTracker) Snapshot() []BackendInFlight {
 	t.mu.RLock()
@@ -98,7 +116,7 @@ func forwardTracked(w http.ResponseWriter, r *http.Request, upstream http.Handle
 	defer func() {
 		observation.FinishedAt = time.Now()
 		observation.Duration = observation.FinishedAt.Sub(observation.StartedAt)
-		if r.Context().Err() != nil {
+		if r.Context().Err() != nil && observation.Outcome != forwardingDeadline {
 			observation.Outcome = Canceled
 		}
 		finish(index, observation)

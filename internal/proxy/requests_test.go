@@ -17,6 +17,30 @@ import (
 	"github.com/nikhilvirdi/self-balancing-router/internal/config"
 )
 
+func TestLeastLoadedSeesOneSnapshot(t *testing.T) {
+	backends := []Backend{{ID: "a"}, {ID: "b"}}
+	tracker := newRequestTracker(backends)
+	started, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		close(started)
+		defer close(done)
+		for i := range 2000 {
+			tracker.mu.Lock()
+			tracker.load[0].Count = i % 2
+			tracker.load[1].Count = i % 2
+			tracker.mu.Unlock()
+		}
+	}()
+	<-started
+	for range 2000 {
+		if selected, ok := tracker.leastLoaded(backends); !ok || selected.ID != "a" {
+			<-done
+			t.Fatalf("selected %+v from equal loads, want first candidate", selected)
+		}
+	}
+	<-done
+}
+
 func TestRequestTracker(t *testing.T) {
 	tracker := newRequestTracker([]Backend{{ID: "b"}, {ID: "a"}})
 	want := []BackendInFlight{{BackendID: "b"}, {BackendID: "a"}}

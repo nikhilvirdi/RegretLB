@@ -104,6 +104,82 @@ func TestProxyCanceledRequestDoesNotWrite(t *testing.T) {
 	}
 }
 
+func TestForwardingLimitPreservesHealthAndReleasesCanceledSlot(t *testing.T) {
+	entered := make(chan struct{}, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/fast" {
+			_, _ = io.WriteString(w, "ok")
+			return
+		}
+		entered <- struct{}{}
+		<-r.Context().Done()
+	}))
+	t.Cleanup(upstream.Close)
+	logger := slog.New(slog.DiscardHandler)
+	registry, err := NewRegistry([]config.BackendConfig{{ID: "backend-a", URL: upstream.URL}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := newTransport(time.Second, 0)
+	t.Cleanup(transport.CloseIdleConnections)
+	upstreams, err := newUpstreams(registry.Snapshot(), transport, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker := newRequestTracker(registry.Snapshot())
+	handle := limitedHandler(registry, firstEligiblePolicy{}, upstreams, tracker, nil, logger, nil, nil, false, 1, time.Minute)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		handle.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet, "/slow", nil))
+		close(done)
+	}()
+	waitFor(t, entered)
+	for path, expected := range map[string]int{"/fast": http.StatusServiceUnavailable, "/readyz": http.StatusOK} {
+		response := httptest.NewRecorder()
+		handle.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != expected {
+			t.Fatalf("%s returned %d, want %d", path, response.Code, expected)
+		}
+	}
+	cancel()
+	waitFor(t, done)
+	if pending, _ := tracker.InFlight("backend-a"); pending != 0 {
+		t.Fatalf("pending after cancellation = %d", pending)
+	}
+	response := httptest.NewRecorder()
+	handle.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/fast", nil))
+	if response.Code != http.StatusOK || response.Body.String() != "ok" {
+		t.Fatalf("request after cancellation = %d %q", response.Code, response.Body.String())
+	}
+}
+
+func TestForwardingDeadlineIsNotBackendFeedback(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	registry, err := NewRegistry([]config.BackendConfig{{ID: "backend-a", URL: "http://127.0.0.1:1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstreams, err := newUpstreams(registry.Snapshot(), newTransport(time.Second, 0), logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker := newRequestTracker(registry.Snapshot())
+	var terminal Observation
+	handle := limitedHandler(registry, firstEligiblePolicy{}, upstreams, tracker, func(o Observation) {
+		terminal = o
+	}, logger, nil, nil, false, 1, 0)
+	response := httptest.NewRecorder()
+	handle.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	if response.Code != http.StatusGatewayTimeout || diagnosticStatus(terminal) != response.Code || terminal.Outcome != forwardingDeadline {
+		t.Fatalf("deadline returned %d with observation %+v", response.Code, terminal)
+	}
+	if _, valid := banditReward(terminal, time.Second); valid {
+		t.Fatal("local deadline was attributed to the backend")
+	}
+}
+
 type writeRecorder struct {
 	*httptest.ResponseRecorder
 	wrote bool
@@ -253,7 +329,7 @@ func TestProxyStreamsRequestAndTrailers(t *testing.T) {
 			t.Errorf("remaining upload = %d bytes, %v", len(body), err)
 			return
 		}
-		for _, name := range []string{"X-Forwarded-For", "Forwarded", "X-Hop", "Proxy-Connection", "Authorization", "X-Unannounced"} {
+		for _, name := range []string{"X-Forwarded-For", "Forwarded", "X-Hop", "Proxy-Connection", "Authorization", "X-Unannounced", "X-Sbr-Diagnostic-Id"} {
 			if _, exists := r.Trailer[name]; exists {
 				t.Errorf("upstream received unexpected trailer %s", name)
 			}
@@ -272,6 +348,7 @@ func TestProxyStreamsRequestAndTrailers(t *testing.T) {
 	req.Trailer = http.Header{
 		trailer: nil, "X-Forwarded-For": {"spoofed"}, "Forwarded": {"spoofed"},
 		"X-Hop": {"hop"}, "Proxy-Connection": {"close"}, "Authorization": {"invalid"},
+		"X-Sbr-Diagnostic-Id": {"untrusted"},
 	}
 	go func() {
 		_, err := io.WriteString(writer, "start\n")

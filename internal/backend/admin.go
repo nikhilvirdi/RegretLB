@@ -17,6 +17,8 @@ type adminWorkloadResponse struct {
 	ProcessingJitter         string `json:"processing_jitter"`
 	BaselineProcessingDelay  string `json:"baseline_processing_delay"`
 	BaselineProcessingJitter string `json:"baseline_processing_jitter"`
+	Workers                  *int   `json:"workers,omitempty"`
+	QueueCapacity            *int   `json:"queue_capacity,omitempty"`
 }
 
 type adminWorkloadUpdateRequest struct {
@@ -25,12 +27,16 @@ type adminWorkloadUpdateRequest struct {
 }
 
 func AdminHandler(model *DelayModel, token string) http.Handler {
+	return adminHandler(model, token, nil)
+}
+
+func adminHandler(model *DelayModel, token string, pool *Pool) http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/admin/v1/workload", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
-			handleGetWorkload(w, model)
+			writeWorkloadResponse(w, http.StatusOK, model.Workload(), pool)
 		case http.MethodPut:
 			handlePutWorkload(w, r, model)
 		default:
@@ -70,11 +76,6 @@ func AdminHandler(model *DelayModel, token string) http.Handler {
 
 		mux.ServeHTTP(w, r)
 	})
-}
-
-func handleGetWorkload(w http.ResponseWriter, model *DelayModel) {
-	cfg := model.Workload()
-	writeWorkloadResponse(w, http.StatusOK, cfg)
 }
 
 func handlePutWorkload(w http.ResponseWriter, r *http.Request, model *DelayModel) {
@@ -127,20 +128,24 @@ func handlePutWorkload(w http.ResponseWriter, r *http.Request, model *DelayModel
 		return
 	}
 
-	writeWorkloadResponse(w, http.StatusOK, model.Workload())
+	writeWorkloadResponse(w, http.StatusOK, model.Workload(), nil)
 }
 
 func handleResetWorkload(w http.ResponseWriter, model *DelayModel) {
 	cfg := model.Reset()
-	writeWorkloadResponse(w, http.StatusOK, cfg)
+	writeWorkloadResponse(w, http.StatusOK, cfg, nil)
 }
 
-func writeWorkloadResponse(w http.ResponseWriter, status int, cfg WorkloadConfig) {
+func writeWorkloadResponse(w http.ResponseWriter, status int, cfg WorkloadConfig, pool *Pool) {
 	resp := adminWorkloadResponse{
 		ProcessingDelay:          cfg.ProcessingDelay.String(),
 		ProcessingJitter:         cfg.ProcessingJitter.String(),
 		BaselineProcessingDelay:  cfg.BaselineProcessingDelay.String(),
 		BaselineProcessingJitter: cfg.BaselineProcessingJitter.String(),
+	}
+	if pool != nil {
+		workers, capacity := pool.Workers(), pool.QueueCapacity()
+		resp.Workers, resp.QueueCapacity = &workers, &capacity
 	}
 	payload, err := json.Marshal(resp)
 	if err != nil {

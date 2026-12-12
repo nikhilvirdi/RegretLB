@@ -17,11 +17,12 @@ type proxyMetrics struct {
 	successDuration telemetry.Histogram
 }
 
-var outcomeNames = [...]string{"interrupted", "upstream_response", "transport_failure", "upstream_timeout", "canceled", "unavailable", "internal_error"}
+var outcomeNames = [...]string{"interrupted", "upstream_response", "transport_failure", "upstream_timeout", "canceled", "unavailable", "internal_error", "forwarding_deadline"}
 
 const (
-	unavailable   = Canceled + 1
-	internalError = unavailable + 1
+	unavailable        = Canceled + 1
+	internalError      = unavailable + 1
+	forwardingDeadline = internalError + 1
 )
 
 func newProxyMetrics(backends []Backend) *proxyMetrics {
@@ -36,7 +37,7 @@ func diagnosticStatus(o Observation) int {
 	switch o.Outcome {
 	case TransportFailure:
 		return http.StatusBadGateway
-	case UpstreamTimeout:
+	case UpstreamTimeout, forwardingDeadline:
 		return http.StatusGatewayTimeout
 	case unavailable:
 		return http.StatusServiceUnavailable

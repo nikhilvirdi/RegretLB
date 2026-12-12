@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -65,6 +66,12 @@ func newUpstreams(backends []Backend, transport *http.Transport, logger *slog.Lo
 					if observation != nil {
 						observation.Outcome = Canceled
 					}
+					if errors.Is(context.Cause(r.Context()), errForwardingDeadline) {
+						if observation != nil {
+							observation.Outcome = forwardingDeadline
+						}
+						http.Error(w, "forwarding deadline exceeded", http.StatusGatewayTimeout)
+					}
 					return
 				}
 				status := http.StatusBadGateway
@@ -109,7 +116,7 @@ func allowedRequestTrailer(name string, connection []string) bool {
 	case "Forwarded", "Authorization", "Cache-Control", "Connection", "Content-Encoding",
 		"Content-Length", "Content-Range", "Content-Type", "Expect", "Host", "Keep-Alive",
 		"Max-Forwards", "Pragma", "Proxy-Authenticate", "Proxy-Authorization", "Proxy-Connection",
-		"Range", "Te", "Trailer", "Transfer-Encoding", "Upgrade", "Www-Authenticate":
+		"Range", "Te", "Trailer", "Transfer-Encoding", "Upgrade", "Www-Authenticate", telemetry.RequestHeader:
 		return false
 	}
 	for _, value := range connection {

@@ -137,6 +137,44 @@ func TestServeShutdownTimeout(t *testing.T) {
 	}
 }
 
+func TestApplicationDrainStartsWhileAdminRequestIsActive(t *testing.T) {
+	app := &observedListener{Listener: listenLoopback(t), closed: make(chan struct{})}
+	admin := listenLoopback(t)
+	adminActive := make(chan context.Context, 1)
+	release := make(chan struct{})
+	defer close(release)
+	adminServer := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		adminActive <- r.Context()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	})}
+	pool := NewPool(1, 0, nil)
+	t.Cleanup(pool.Close)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		done <- serveServers(ctx, &http.Server{}, app, adminServer, admin, pool, time.Second, slog.New(slog.DiscardHandler))
+	}()
+	go func() {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+admin.Addr().String(), nil)
+		if response, err := http.DefaultClient.Do(req); err == nil {
+			_ = response.Body.Close()
+		}
+	}()
+	adminCtx := waitFor(t, adminActive)
+	stop()
+	waitFor(t, app.closed)
+	if adminCtx.Err() != nil {
+		t.Fatal("application drain waited for forced admin cancellation")
+	}
+	if err := waitFor(t, done); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("shutdown = %v, want shared deadline reached", err)
+	}
+}
+
 func TestRunLifecycle(t *testing.T) {
 	addressChan := make(chan string, 1)
 	logger := slog.New(&listenLogHandler{

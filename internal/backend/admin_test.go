@@ -13,6 +13,27 @@ import (
 
 const testAdminToken = "test-secret-token-123456"
 
+func TestAdminReadbackReportsEffectivePoolCapacity(t *testing.T) {
+	model := NewDelayModel(20*time.Millisecond, 5*time.Millisecond, 1)
+	pool := NewPool(3, 0, makeProcessor(model))
+	t.Cleanup(pool.Close)
+	h := adminHandler(model, testAdminToken, pool)
+	request := httptest.NewRequest(http.MethodGet, "/admin/v1/workload", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, request)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status = %d", w.Code)
+	}
+	request.Header.Set("Authorization", "Bearer "+testAdminToken)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, request)
+	var response adminWorkloadResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || w.Code != http.StatusOK ||
+		response.Workers == nil || *response.Workers != 3 || response.QueueCapacity == nil || *response.QueueCapacity != 0 {
+		t.Fatalf("readback = %d %s", w.Code, w.Body)
+	}
+}
+
 func newTestAdminServer(model *DelayModel) (*httptest.Server, *http.Client) {
 	handler := AdminHandler(model, testAdminToken)
 	ts := httptest.NewServer(handler)

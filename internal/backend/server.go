@@ -57,7 +57,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	var adminServer *http.Server
 	if cfg.AdminEnabled {
 		adminServer = &http.Server{
-			Handler:                      AdminHandler(delayModel, cfg.AdminToken),
+			Handler:                      adminHandler(delayModel, cfg.AdminToken, pool),
 			ReadHeaderTimeout:            5 * time.Second,
 			IdleTimeout:                  60 * time.Second,
 			MaxHeaderBytes:               32 << 10,
@@ -102,33 +102,36 @@ func serveServers(ctx context.Context, server *http.Server, listener net.Listene
 
 	select {
 	case err := <-served:
-		pool.Close()
+		closeErr := server.Close()
 		if adminServer != nil {
-			_ = adminServer.Close()
+			closeErr = errors.Join(closeErr, adminServer.Close())
 		}
-		return errors.Join(fmt.Errorf("serve HTTP: %w", err), server.Close())
-	case err := <-adminServed:
 		pool.Close()
-		_ = server.Close()
-		return errors.Join(fmt.Errorf("serve admin HTTP: %w", err), adminServer.Close())
+		return errors.Join(fmt.Errorf("serve HTTP: %w", err), closeErr)
+	case err := <-adminServed:
+		closeErr := errors.Join(server.Close(), adminServer.Close())
+		pool.Close()
+		return errors.Join(fmt.Errorf("serve admin HTTP: %w", err), closeErr)
 	case <-ctx.Done():
 	}
 
 	logger.Info("backend server shutdown started")
 	pool.StopAccepting()
 
-	var adminShutdownErr error
-	if adminServer != nil {
-		adminShutdownCtx, cancelAdmin := context.WithTimeout(context.Background(), timeout)
-		adminShutdownErr = adminServer.Shutdown(adminShutdownCtx)
-		cancelAdmin()
-		if adminShutdownErr != nil {
-			adminShutdownErr = errors.Join(fmt.Errorf("shut down admin HTTP server: %w", adminShutdownErr), adminServer.Close())
-		}
-	}
-
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	var adminShutdown chan error
+	if adminServer != nil {
+		adminShutdown = make(chan error, 1)
+		go func() {
+			err := adminServer.Shutdown(shutdownCtx)
+			if err != nil {
+				err = errors.Join(fmt.Errorf("shut down admin HTTP server: %w", err), adminServer.Close())
+			}
+			adminShutdown <- err
+		}()
+	}
+
 	shutdownErr := server.Shutdown(shutdownCtx)
 	if shutdownErr != nil {
 		shutdownErr = errors.Join(fmt.Errorf("shut down HTTP server: %w", shutdownErr), server.Close())
@@ -143,9 +146,7 @@ func serveServers(ctx context.Context, server *http.Server, listener net.Listene
 		if err := <-adminServed; !errors.Is(err, http.ErrServerClosed) {
 			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("serve admin HTTP: %w", err))
 		}
-		if adminShutdownErr != nil {
-			shutdownErr = errors.Join(shutdownErr, adminShutdownErr)
-		}
+		shutdownErr = errors.Join(shutdownErr, <-adminShutdown)
 	}
 	if shutdownErr != nil {
 		return shutdownErr
