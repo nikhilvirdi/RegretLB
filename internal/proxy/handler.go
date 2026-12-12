@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/telemetry"
+	"github.com/nikhilvirdi/regretlb/internal/telemetry"
 )
 
 type diagnosticKey struct{}

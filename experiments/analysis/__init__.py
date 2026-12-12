@@ -1,1 +1,1 @@
-"""Matched campaign analysis package for self-balancing-router."""
+"""Matched campaign analysis package for RegretLB."""

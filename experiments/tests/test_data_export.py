@@ -25,7 +25,7 @@ class TestDataCollectionAndExport(unittest.TestCase):
     """Test suite for data collection, interval alignment, and validation."""
 
     def setUp(self):
-        self.test_dir = tempfile.mkdtemp(prefix="sbr_data_test_")
+        self.test_dir = tempfile.mkdtemp(prefix="regretlb_data_test_")
 
     def tearDown(self):
         shutil.rmtree(self.test_dir, ignore_errors=True)
@@ -138,7 +138,7 @@ class TestDataCollectionAndExport(unittest.TestCase):
         records = [
             # 1. Successful 200 on backend-a during warmup (baseline)
             {
-                "metric": "sbr_request_observation",
+                "metric": "regretlb_request_observation",
                 "type": "Point",
                 "data": {
                     "time": "2023-11-14T22:13:21.000000000Z",  # +1.0s elapsed
@@ -153,7 +153,7 @@ class TestDataCollectionAndExport(unittest.TestCase):
             },
             # 2. Successful 200 on backend-b during measurement before degradation (baseline)
             {
-                "metric": "sbr_request_observation",
+                "metric": "regretlb_request_observation",
                 "type": "Point",
                 "data": {
                     "time": "2023-11-14T22:13:23.000000000Z",  # +3.0s elapsed
@@ -168,7 +168,7 @@ class TestDataCollectionAndExport(unittest.TestCase):
             },
             # 3. Overload 503 during measurement after degradation
             {
-                "metric": "sbr_request_observation",
+                "metric": "regretlb_request_observation",
                 "type": "Point",
                 "data": {
                     "time": "2023-11-14T22:13:25.000000000Z",  # +5.0s elapsed
@@ -184,7 +184,7 @@ class TestDataCollectionAndExport(unittest.TestCase):
             },
             # 4. Transport error during cooldown
             {
-                "metric": "sbr_request_observation",
+                "metric": "regretlb_request_observation",
                 "type": "Point",
                 "data": {
                     "time": "2023-11-14T22:13:29.000000000Z",  # +9.0s elapsed
@@ -284,7 +284,7 @@ class TestDataCollectionAndExport(unittest.TestCase):
         points = []
         for i in range(10):
             points.append({
-                "metric": "sbr_request_observation",
+                "metric": "regretlb_request_observation",
                 "type": "Point",
                 "data": {
                     "time": f"2023-11-14T22:13:2{i}.000000000Z",
@@ -293,7 +293,7 @@ class TestDataCollectionAndExport(unittest.TestCase):
                 },
             })
             points.append({
-                "metric": "sbr_request_observation",
+                "metric": "regretlb_request_observation",
                 "type": "Point",
                 "data": {
                     "time": f"2023-11-14T22:13:2{i}.500000000Z",
@@ -524,7 +524,7 @@ class TestDataCollectionAndExport(unittest.TestCase):
         with open(large_file, "w", encoding="utf-8") as f:
             for i in range(num_records):
                 point = {
-                    "metric": "sbr_request_observation",
+                    "metric": "regretlb_request_observation",
                     "type": "Point",
                     "data": {
                         "time": "2023-11-14T22:13:21.000000000Z",

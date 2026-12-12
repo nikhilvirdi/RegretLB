@@ -1,5 +1,5 @@
 """
-Command-line interface for self-balancing-router experiment orchestrator.
+Command-line interface for RegretLB experiment orchestrator.
 """
 
 import argparse
@@ -50,7 +50,7 @@ def parse_admin_ports(arg: str) -> Dict[str, int]:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="run_experiment",
-        description="Reproducible experiment orchestrator for self-balancing-router.",
+        description="Reproducible experiment orchestrator for RegretLB.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument(
@@ -88,7 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--compose-project",
-        default="sbr-experiment",
+        default="regretlb-experiment",
         help="Isolated Docker Compose project name",
     )
     parser.add_argument(
@@ -125,7 +125,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--admin-token",
         default=None,
-        help="Secret administrative token (defaults to SBR_BACKEND_ADMIN_TOKEN env var)",
+        help="Secret administrative token (defaults to REGRETLB_BACKEND_ADMIN_TOKEN env var)",
     )
     parser.add_argument(
         "--http-timeout",
@@ -232,7 +232,7 @@ def main(argv: List[str] = None) -> int:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         datefmt="%H:%M:%S",
     )
-    logger = logging.getLogger("sbr.orchestrator.cli")
+    logger = logging.getLogger("regretlb.orchestrator.cli")
 
     repo_root = resolve_repo_root()
 
@@ -254,7 +254,7 @@ def main(argv: List[str] = None) -> int:
             return 0
 
         # Admin token
-        token = args.admin_token or os.environ.get("SBR_BACKEND_ADMIN_TOKEN", "")
+        token = args.admin_token or os.environ.get("REGRETLB_BACKEND_ADMIN_TOKEN", "")
         if not token and not args.dry_run:
             # Check if ephemeral token can be generated if not specified
             import secrets

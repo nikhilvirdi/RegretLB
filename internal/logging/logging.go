@@ -4,7 +4,7 @@ import (
 	"io"
 	"log/slog"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/config"
+	"github.com/nikhilvirdi/regretlb/internal/config"
 )
 
 func New(output io.Writer, cfg config.Config, component string) *slog.Logger {

@@ -1,3 +1,3 @@
-module github.com/nikhilvirdi/self-balancing-router
+module github.com/nikhilvirdi/regretlb
 
 go 1.27.4

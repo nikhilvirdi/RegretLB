@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/config"
-	"github.com/nikhilvirdi/self-balancing-router/internal/telemetry"
+	"github.com/nikhilvirdi/regretlb/internal/config"
+	"github.com/nikhilvirdi/regretlb/internal/telemetry"
 )
 
 func testPendingWindow(t *testing.T, registry *Registry, size int, penalty float64) (*banditPolicy[windowedArmState], *requestTracker, *slidingWindowUCB) {

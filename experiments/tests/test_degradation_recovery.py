@@ -1,8 +1,9 @@
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
-from experiments.degradation_recovery import BACKENDS, PHASES, phase_at, sustained_crossing, verify_traces
+from experiments.degradation_recovery import BACKENDS, PHASES, metric_statuses, phase_at, read_metrics, sustained_crossing, verify_traces
 from experiments.orchestrator.config import load_scenario
 
 
@@ -28,6 +29,14 @@ class DegradationRecoveryTest(unittest.TestCase):
         self.assertEqual(sustained_crossing(bins, lambda share: share <= 0.3), 20)
         self.assertIsNone(sustained_crossing(bins[:-1], lambda share: share <= 0.3))
 
+    def test_reads_archived_and_current_metric_names(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "metrics.prom"
+            for prefix in ("sbr_", "regretlb_"):
+                with self.subTest(prefix=prefix):
+                    path.write_text(f'{prefix}proxy_requests_total{{status="200"}} 2\n', encoding="utf-8")
+                    self.assertEqual(metric_statuses(read_metrics(path)), {"200": 2})
+
     def test_trace_counts_stay_exact_with_small_clock_inversions(self):
         backend = BACKENDS[0]
         traces = {"request": {
@@ -36,10 +45,10 @@ class DegradationRecoveryTest(unittest.TestCase):
             "queue_admitted": (59.997, {"backend_id": backend}),
             "work_completed": (60.018, {"backend_id": backend, "duration_ns": 21_000_000, "queue_wait_ns": 0}),
         }}
-        proxy = {'sbr_proxy_requests_total{status="200"}': 1}
+        proxy = {'regretlb_proxy_requests_total{status="200"}': 1}
         for b in BACKENDS:
-            proxy[f'sbr_proxy_routed_requests_total{{backend="{b}"}}'] = int(b == backend)
-        metrics = {b: {'sbr_backend_rejections_total{reason="queue_full"}': 0} for b in BACKENDS}
+            proxy[f'regretlb_proxy_routed_requests_total{{backend="{b}"}}'] = int(b == backend)
+        metrics = {b: {'regretlb_backend_rejections_total{reason="queue_full"}': 0} for b in BACKENDS}
         errors, clock = verify_traces(traces, proxy, metrics)
         self.assertEqual(errors, [])
         self.assertEqual(clock["wall_clock_inversions"], 1)

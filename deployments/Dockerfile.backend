@@ -3,9 +3,9 @@ WORKDIR /src
 
 COPY go.mod ./
 COPY internal/ ./internal/
-COPY cmd/backend/ ./cmd/backend/
-RUN GOOS=linux CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o /out/backend ./cmd/backend
+COPY cmd/regretlb-backend/ ./cmd/regretlb-backend/
+RUN GOOS=linux CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o /out/regretlb-backend ./cmd/regretlb-backend
 
 FROM gcr.io/distroless/static-debian13:nonroot
-COPY --from=build /out/backend /backend
-ENTRYPOINT ["/backend"]
+COPY --from=build /out/regretlb-backend /regretlb-backend
+ENTRYPOINT ["/regretlb-backend"]

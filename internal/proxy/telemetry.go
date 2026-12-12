@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"sync/atomic"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/telemetry"
+	"github.com/nikhilvirdi/regretlb/internal/telemetry"
 )
 
 type proxyMetrics struct {
@@ -61,36 +61,36 @@ func (m *proxyMetrics) complete(o Observation, status int) {
 }
 
 func (m *proxyMetrics) render(w io.Writer, registry *Registry, tracker *requestTracker, events *telemetry.Events) {
-	_, _ = io.WriteString(w, "# TYPE sbr_proxy_requests_total counter\n")
+	_, _ = io.WriteString(w, "# TYPE regretlb_proxy_requests_total counter\n")
 	for code := range m.status {
 		if n := m.status[code].Load(); n != 0 {
-			_, _ = fmt.Fprintf(w, "sbr_proxy_requests_total{status=\"%d\"} %d\n", code, n)
+			_, _ = fmt.Fprintf(w, "regretlb_proxy_requests_total{status=\"%d\"} %d\n", code, n)
 		}
 	}
-	_, _ = io.WriteString(w, "# TYPE sbr_proxy_request_outcomes_total counter\n")
+	_, _ = io.WriteString(w, "# TYPE regretlb_proxy_request_outcomes_total counter\n")
 	for i, name := range outcomeNames {
-		_, _ = fmt.Fprintf(w, "sbr_proxy_request_outcomes_total{outcome=%q} %d\n", name, m.outcomes[i].Load())
+		_, _ = fmt.Fprintf(w, "regretlb_proxy_request_outcomes_total{outcome=%q} %d\n", name, m.outcomes[i].Load())
 	}
 	backends := registry.Snapshot()
-	_, _ = io.WriteString(w, "# TYPE sbr_proxy_routed_requests_total counter\n")
+	_, _ = io.WriteString(w, "# TYPE regretlb_proxy_routed_requests_total counter\n")
 	for _, backend := range backends {
-		_, _ = fmt.Fprintf(w, "sbr_proxy_routed_requests_total{backend=%q} %d\n", backend.ID, m.routed[backend.ID].Load())
+		_, _ = fmt.Fprintf(w, "regretlb_proxy_routed_requests_total{backend=%q} %d\n", backend.ID, m.routed[backend.ID].Load())
 	}
-	_, _ = io.WriteString(w, "# TYPE sbr_proxy_backend_in_flight gauge\n")
+	_, _ = io.WriteString(w, "# TYPE regretlb_proxy_backend_in_flight gauge\n")
 	for _, load := range tracker.Snapshot() {
-		_, _ = fmt.Fprintf(w, "sbr_proxy_backend_in_flight{backend=%q} %d\n", load.BackendID, load.Count)
+		_, _ = fmt.Fprintf(w, "regretlb_proxy_backend_in_flight{backend=%q} %d\n", load.BackendID, load.Count)
 	}
-	_, _ = io.WriteString(w, "# TYPE sbr_proxy_backend_health gauge\n")
+	_, _ = io.WriteString(w, "# TYPE regretlb_proxy_backend_health gauge\n")
 	for _, backend := range backends {
 		for _, state := range []Health{Unknown, Healthy, Unhealthy} {
 			value := 0
 			if backend.Health == state {
 				value = 1
 			}
-			_, _ = fmt.Fprintf(w, "sbr_proxy_backend_health{backend=%q,state=%q} %d\n", backend.ID, state.String(), value)
+			_, _ = fmt.Fprintf(w, "regretlb_proxy_backend_health{backend=%q,state=%q} %d\n", backend.ID, state.String(), value)
 		}
 	}
-	m.duration.Write(w, "sbr_proxy_request_duration_seconds")
-	m.successDuration.Write(w, "sbr_proxy_successful_request_duration_seconds")
+	m.duration.Write(w, "regretlb_proxy_request_duration_seconds")
+	m.successDuration.Write(w, "regretlb_proxy_successful_request_duration_seconds")
 	telemetry.WriteDrops(w, events)
 }

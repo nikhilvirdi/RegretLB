@@ -7,7 +7,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/telemetry"
+	"github.com/nikhilvirdi/regretlb/internal/telemetry"
 )
 
 type workTrace struct {
@@ -67,17 +67,17 @@ func (p *Pool) renderMetrics(w io.Writer) {
 	p.mu.Lock()
 	active, queued, full, stopped := p.active, p.queue.Len(), p.full, p.stopped
 	p.mu.Unlock()
-	_, _ = fmt.Fprintf(w, `# TYPE sbr_backend_workers_active gauge
-sbr_backend_workers_active %d
-# TYPE sbr_backend_workers_capacity gauge
-sbr_backend_workers_capacity %d
-# TYPE sbr_backend_queue_occupancy gauge
-sbr_backend_queue_occupancy %d
-# TYPE sbr_backend_queue_capacity gauge
-sbr_backend_queue_capacity %d
-# TYPE sbr_backend_rejections_total counter
-sbr_backend_rejections_total{reason="queue_full"} %d
-sbr_backend_rejections_total{reason="not_accepting"} %d
+	_, _ = fmt.Fprintf(w, `# TYPE regretlb_backend_workers_active gauge
+regretlb_backend_workers_active %d
+# TYPE regretlb_backend_workers_capacity gauge
+regretlb_backend_workers_capacity %d
+# TYPE regretlb_backend_queue_occupancy gauge
+regretlb_backend_queue_occupancy %d
+# TYPE regretlb_backend_queue_capacity gauge
+regretlb_backend_queue_capacity %d
+# TYPE regretlb_backend_rejections_total counter
+regretlb_backend_rejections_total{reason="queue_full"} %d
+regretlb_backend_rejections_total{reason="not_accepting"} %d
 `, active, p.workers, queued, p.queueCapacity, full, stopped)
 	telemetry.WriteDrops(w, p.events)
 }

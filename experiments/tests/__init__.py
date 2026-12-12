@@ -1,4 +1,4 @@
 """
-Unit tests for self-balancing-router experiment orchestrator.
+Unit tests for RegretLB experiment orchestrator.
 """
 

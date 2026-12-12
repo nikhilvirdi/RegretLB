@@ -13,7 +13,9 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional, Tuple
 
-logger = logging.getLogger("sbr.orchestrator.k6")
+from .docker import compose_service_name
+
+logger = logging.getLogger("regretlb.orchestrator.k6")
 
 
 @dataclass
@@ -83,26 +85,29 @@ class K6Runner:
             cmd = [
                 "k6",
                 "run",
-                "-e", f"SBR_SCENARIO={scenario_id}",
-                "-e", f"SBR_PROXY_URL={proxy_url}",
-                "-e", f"SBR_PROXY_POLICY={policy}",
-                "-e", f"SBR_HTTP_TIMEOUT={http_timeout}",
-                "-e", f"SBR_SUMMARY_OUTPUT={summary_output_path.resolve()}",
-                "-e", f"SBR_SYNC_URL={sync_url}",
+                "-e", f"REGRETLB_SCENARIO={scenario_id}",
+                "-e", f"REGRETLB_PROXY_URL={proxy_url}",
+                "-e", f"REGRETLB_PROXY_POLICY={policy}",
+                "-e", f"REGRETLB_HTTP_TIMEOUT={http_timeout}",
+                "-e", f"REGRETLB_SUMMARY_OUTPUT={summary_output_path.resolve()}",
+                "-e", f"REGRETLB_SYNC_URL={sync_url}",
             ]
             if scenario_file is not None:
-                cmd.extend(["-e", f"SBR_SCENARIO_FILE={scenario_file.resolve()}"])
+                cmd.extend(["-e", f"REGRETLB_SCENARIO_FILE={scenario_file.resolve()}"])
             if preallocated_vus > 0:
-                cmd.extend(["-e", f"SBR_VUS_PREALLOCATED={preallocated_vus}"])
+                cmd.extend(["-e", f"REGRETLB_VUS_PREALLOCATED={preallocated_vus}"])
             if max_vus > 0:
-                cmd.extend(["-e", f"SBR_VUS_MAX={max_vus}"])
+                cmd.extend(["-e", f"REGRETLB_VUS_MAX={max_vus}"])
             if raw_metrics_output_path is not None:
                 cmd.extend(["-o", f"json={raw_metrics_output_path.resolve()}"])
             cmd.append(str(workload_rel))
             return cmd, os.environ.copy()
         else:
             # Docker execution
-            proxy_url = "http://proxy:8080" if docker_network else f"http://host.docker.internal:{proxy_port}"
+            proxy_url = (
+                f"http://{compose_service_name('proxy')}:8080" if docker_network
+                else f"http://host.docker.internal:{proxy_port}"
+            )
             roots = {}
 
             def mounted(path):
@@ -124,19 +129,19 @@ class K6Runner:
             cmd += [
                 "-v", f"{self.repo_root.resolve()}:/workspace:ro",
                 "-w", "/workspace",
-                "-e", f"SBR_SCENARIO={scenario_id}",
-                "-e", f"SBR_PROXY_URL={proxy_url}",
-                "-e", f"SBR_PROXY_POLICY={policy}",
-                "-e", f"SBR_HTTP_TIMEOUT={http_timeout}",
-                "-e", f"SBR_SUMMARY_OUTPUT={container_summary}",
-                "-e", f"SBR_SYNC_URL={sync_url}",
+                "-e", f"REGRETLB_SCENARIO={scenario_id}",
+                "-e", f"REGRETLB_PROXY_URL={proxy_url}",
+                "-e", f"REGRETLB_PROXY_POLICY={policy}",
+                "-e", f"REGRETLB_HTTP_TIMEOUT={http_timeout}",
+                "-e", f"REGRETLB_SUMMARY_OUTPUT={container_summary}",
+                "-e", f"REGRETLB_SYNC_URL={sync_url}",
             ]
             if container_scenario is not None:
-                cmd.extend(["-e", f"SBR_SCENARIO_FILE={container_scenario}"])
+                cmd.extend(["-e", f"REGRETLB_SCENARIO_FILE={container_scenario}"])
             if preallocated_vus > 0:
-                cmd.extend(["-e", f"SBR_VUS_PREALLOCATED={preallocated_vus}"])
+                cmd.extend(["-e", f"REGRETLB_VUS_PREALLOCATED={preallocated_vus}"])
             if max_vus > 0:
-                cmd.extend(["-e", f"SBR_VUS_MAX={max_vus}"])
+                cmd.extend(["-e", f"REGRETLB_VUS_MAX={max_vus}"])
 
             cmd.extend([self.docker_image, "run"])
             if container_raw is not None:

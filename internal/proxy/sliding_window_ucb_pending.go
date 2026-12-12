@@ -3,7 +3,7 @@ package proxy
 import (
 	"math"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/telemetry"
+	"github.com/nikhilvirdi/regretlb/internal/telemetry"
 )
 
 type pendingSlidingWindowUCB struct {

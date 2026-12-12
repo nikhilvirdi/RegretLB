@@ -9,7 +9,7 @@ from pathlib import Path
 from statistics import mean
 
 from .orchestrator.config import load_scenario
-from .orchestrator.data import compute_latency_stats, parse_iso_to_epoch
+from .orchestrator.data import REQUEST_OBSERVATION_METRICS, compute_latency_stats, parse_iso_to_epoch
 from .orchestrator.sync import parse_workload_start
 
 
@@ -26,8 +26,9 @@ def read_json(path):
 
 
 def read_metrics(path):
+    # Normalize archived counter names at the read boundary.
     return {
-        key: float(value)
+        ("regretlb_" + key.removeprefix("sbr_") if key.startswith("sbr_") else key): float(value)
         for line in path.read_text(encoding="utf-8").splitlines()
         if line and not line.startswith("#")
         for key, value in [line.rsplit(maxsplit=1)]
@@ -38,7 +39,7 @@ def metric_statuses(metrics):
     return Counter({
         key.split('"')[1]: int(count)
         for key, count in metrics.items()
-        if key.startswith("sbr_proxy_requests_total{")
+        if key.startswith("regretlb_proxy_requests_total{")
     })
 
 
@@ -63,7 +64,7 @@ def raw_counts(path):
             record = json.loads(line)
             if record["type"] != "Point":
                 continue
-            if record["metric"] == "sbr_request_observation":
+            if record["metric"] in REQUEST_OBSERVATION_METRICS:
                 statuses[record["data"]["tags"]["status"]] += 1
             elif record["metric"] == "vus":
                 active_vus.append(record["data"]["value"])
@@ -133,9 +134,9 @@ def verify_traces(traces, metrics, backend_metrics):
     if statuses != metric_statuses(metrics):
         errors.add("Diagnostic and operational proxy status counts differ")
     for backend in BACKENDS:
-        if routed[backend] != metrics[f'sbr_proxy_routed_requests_total{{backend="{backend}"}}']:
+        if routed[backend] != metrics[f'regretlb_proxy_routed_requests_total{{backend="{backend}"}}']:
             errors.add(f"Diagnostic and operational routing counts differ for {backend}")
-        if rejected[backend] != backend_metrics[backend]['sbr_backend_rejections_total{reason="queue_full"}']:
+        if rejected[backend] != backend_metrics[backend]['regretlb_backend_rejections_total{reason="queue_full"}']:
             errors.add(f"Diagnostic and operational rejection counts differ for {backend}")
     return sorted(errors), {
         "wall_clock_inversions": inversions,
@@ -195,11 +196,11 @@ def audit(path):
         backend_metrics = {b: read_metrics(path / f"observability-after-{b}.prom") for b in BACKENDS}
         for b in BACKENDS:
             baseline = read_metrics(path / f"observability-before-{b}.prom")
-            if baseline["sbr_backend_workers_capacity"] != 4 or baseline["sbr_backend_queue_capacity"] != 32:
+            if baseline["regretlb_backend_workers_capacity"] != 4 or baseline["regretlb_backend_queue_capacity"] != 32:
                 errors.append(f"Unexpected capacity for {b}")
-            if after[f'sbr_proxy_backend_health{{backend="{b}",state="healthy"}}'] != 1:
+            if after[f'regretlb_proxy_backend_health{{backend="{b}",state="healthy"}}'] != 1:
                 errors.append(f"{b} was unhealthy at trial end")
-        if metric_statuses(before) or metric_statuses(after) != statuses or after["sbr_proxy_request_duration_seconds_count"] != len(rows):
+        if metric_statuses(before) or metric_statuses(after) != statuses or after["regretlb_proxy_request_duration_seconds_count"] != len(rows):
             errors.append("Proxy metrics and k6 request counts differ")
         traces = event_traces(path / "diagnostic-events.jsonl")
         trace_errors, event_clock = verify_traces(traces, after, backend_metrics)

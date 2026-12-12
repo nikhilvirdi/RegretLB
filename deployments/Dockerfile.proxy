@@ -3,9 +3,9 @@ WORKDIR /src
 
 COPY go.mod ./
 COPY internal/ ./internal/
-COPY cmd/proxy/ ./cmd/proxy/
-RUN GOOS=linux CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o /out/proxy ./cmd/proxy
+COPY cmd/regretlb-proxy/ ./cmd/regretlb-proxy/
+RUN GOOS=linux CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o /out/regretlb-proxy ./cmd/regretlb-proxy
 
 FROM gcr.io/distroless/static-debian13:nonroot
-COPY --from=build /out/proxy /proxy
-ENTRYPOINT ["/proxy"]
+COPY --from=build /out/regretlb-proxy /regretlb-proxy
+ENTRYPOINT ["/regretlb-proxy"]

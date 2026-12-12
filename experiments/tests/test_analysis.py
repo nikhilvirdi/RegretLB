@@ -78,16 +78,18 @@ class AnalysisDataTest(unittest.TestCase):
     def test_raw_timeout_tag_and_csv_reconciliation(self):
         fields = {"backend_id": "", "overload_origin": ""}
         row = dict(timestamp_iso="2026-01-01T00:00:05Z", status_code="0", duration_ms="0.0", **fields)
-        point = {"type": "Point", "metric": "sbr_request_observation", "data": {
+        point = {"type": "Point", "metric": "regretlb_request_observation", "data": {
             "time": row["timestamp_iso"], "value": 0, "tags": {**fields, "status": "0", "error": "request timeout", "phase": "warmup"},
         }}
         with TemporaryDirectory() as temp:
             path = Path(temp) / "raw-metrics.json.gz"
-            with gzip.open(path, "wt", encoding="utf-8") as stream:
-                stream.write(json.dumps(point) + "\n")
-            self.assertEqual(raw_errors(path, [row]), {("timeout", "warmup"): 1})
-            with self.assertRaisesRegex(ValueError, "differ"):
-                raw_errors(path, [{**row, "duration_ms": "1"}])
+            for metric in ("regretlb_request_observation", "sbr_request_observation"):
+                with self.subTest(metric=metric):
+                    with gzip.open(path, "wt", encoding="utf-8") as stream:
+                        stream.write(json.dumps({**point, "metric": metric}) + "\n")
+                    self.assertEqual(raw_errors(path, [row]), {("timeout", "warmup"): 1})
+                    with self.assertRaisesRegex(ValueError, "differ"):
+                        raw_errors(path, [{**row, "duration_ms": "1"}])
 
     def test_analysis_package_importable(self):
         import experiments.analysis

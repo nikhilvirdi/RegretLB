@@ -1,5 +1,5 @@
 """
-Unit test suite for the self-balancing-router Python experiment orchestrator.
+Unit test suite for the RegretLB Python experiment orchestrator.
 Validates scenario loading, policy configuration, command building, directory allocation,
 event scheduling, administrative requests, failed event handling, drift recording,
 metadata serialization, invalid-run classification, subprocess handling, cleanup,
@@ -141,7 +141,7 @@ class TestExperimentOrchestrator(unittest.TestCase):
             "baseline_processing_delay": "20ms",
             "baseline_processing_jitter": "5ms",
         }
-        self.test_dir = tempfile.mkdtemp(prefix="sbr_test_")
+        self.test_dir = tempfile.mkdtemp(prefix="regretlb_test_")
 
     def tearDown(self):
         shutil.rmtree(self.test_dir, ignore_errors=True)
@@ -197,15 +197,15 @@ class TestExperimentOrchestrator(unittest.TestCase):
                 )
                 cfg.validate(check_ports=False)
                 self.assertEqual(cfg.get_proxy_policy_env(), {
-                    "SBR_PROXY_POLICY": policy, "SBR_PROXY_MAB_PENDING_PENALTY": "0",
-                    "SBR_PROXY_MAB_SW_WINDOW": "17", "SBR_PROXY_MAB_LATENCY_SCALE": "250ms",
-                    "SBR_PROXY_PEAK_EWMA_DECAY": "8s", "SBR_PROXY_PEAK_EWMA_INITIAL_RTT": "7ms",
+                    "REGRETLB_PROXY_POLICY": policy, "REGRETLB_PROXY_MAB_PENDING_PENALTY": "0",
+                    "REGRETLB_PROXY_MAB_SW_WINDOW": "17", "REGRETLB_PROXY_MAB_LATENCY_SCALE": "250ms",
+                    "REGRETLB_PROXY_PEAK_EWMA_DECAY": "8s", "REGRETLB_PROXY_PEAK_EWMA_INITIAL_RTT": "7ms",
                 })
                 command, _ = K6Runner(repo_root=resolve_repo_root()).build_command(
                     scenario_id="scenario_1_homogeneous", proxy_port=8080, policy=policy,
                     summary_output_path=Path(self.test_dir) / "summary.json", sync_url="", method="local",
                 )
-                self.assertIn("SBR_PROXY_POLICY=" + policy, command)
+                self.assertIn("REGRETLB_PROXY_POLICY=" + policy, command)
 
     def test_command_construction(self):
         runner = K6Runner(repo_root=resolve_repo_root(), exec_mode="auto")
@@ -222,9 +222,9 @@ class TestExperimentOrchestrator(unittest.TestCase):
         )
         self.assertEqual(cmd_local[0], "k6")
         self.assertIn("-e", cmd_local)
-        self.assertIn("SBR_PROXY_URL=http://127.0.0.1:8080", cmd_local)
-        self.assertIn("SBR_PROXY_POLICY=round-robin", cmd_local)
-        self.assertIn("SBR_SYNC_URL=http://127.0.0.1:9999/start", cmd_local)
+        self.assertIn("REGRETLB_PROXY_URL=http://127.0.0.1:8080", cmd_local)
+        self.assertIn("REGRETLB_PROXY_POLICY=round-robin", cmd_local)
+        self.assertIn("REGRETLB_SYNC_URL=http://127.0.0.1:9999/start", cmd_local)
 
         # Docker command construction
         cmd_docker, _ = runner.build_command(
@@ -237,15 +237,15 @@ class TestExperimentOrchestrator(unittest.TestCase):
         )
         self.assertEqual(cmd_docker[0], "docker")
         self.assertIn("run", cmd_docker)
-        self.assertIn("SBR_PROXY_URL=http://host.docker.internal:8080", cmd_docker)
-        self.assertIn("SBR_SYNC_URL=http://host.docker.internal:9999/start", cmd_docker)
+        self.assertIn("REGRETLB_PROXY_URL=http://host.docker.internal:8080", cmd_docker)
+        self.assertIn("REGRETLB_SYNC_URL=http://host.docker.internal:9999/start", cmd_docker)
 
         cmd_network, _ = runner.build_command(
             scenario_id="scenario_8_degradation_recovery", proxy_port=29280, policy="least-requests",
-            summary_output_path=summary_path, sync_url="", method="docker", docker_network="sbr-test_ingress",
+            summary_output_path=summary_path, sync_url="", method="docker", docker_network="regretlb-test_ingress",
         )
-        self.assertIn("SBR_PROXY_URL=http://proxy:8080", cmd_network)
-        self.assertEqual(cmd_network[cmd_network.index("--network") + 1], "sbr-test_ingress")
+        self.assertIn("REGRETLB_PROXY_URL=http://regretlb-proxy:8080", cmd_network)
+        self.assertEqual(cmd_network[cmd_network.index("--network") + 1], "regretlb-test_ingress")
 
     # 4. Experiment directory creation
     def test_directory_creation(self):
@@ -274,12 +274,13 @@ class TestExperimentOrchestrator(unittest.TestCase):
         self.assertEqual(sorted_events[2]["timestamp_seconds"], 80.0)
 
     def test_k6_start_token_parses_plain_and_escaped_logs(self):
-        plain = '[SBR_WORKLOAD_START] {"timestamp_ms":1794758155071,"iteration":0}'
-        escaped = r'level=info msg="[SBR_WORKLOAD_START] {\"timestamp_ms\":1794758155071,\"iteration\":0}" source=console'
+        plain = '[REGRETLB_WORKLOAD_START] {"timestamp_ms":1794758155071,"iteration":0}'
+        escaped = r'level=info msg="[REGRETLB_WORKLOAD_START] {\"timestamp_ms\":1794758155071,\"iteration\":0}" source=console'
         self.assertEqual(parse_workload_start(plain), 1794758155.071)
         self.assertEqual(parse_workload_start(escaped), 1794758155.071)
+        self.assertEqual(parse_workload_start(plain.replace("REGRETLB_", "SBR_")), 1794758155.071)
         sync = SyncCoordinator()
-        sync.on_stdout_line('[SBR_WORKLOAD_START] {"timestamp_ms":null}')
+        sync.on_stdout_line('[REGRETLB_WORKLOAD_START] {"timestamp_ms":null}')
         self.assertFalse(sync.started_event.is_set())
         sync.on_stdout_line(escaped)
         self.assertEqual(sync.workload_start_wall, 1794758155.071)
@@ -523,8 +524,8 @@ class TestExperimentOrchestrator(unittest.TestCase):
             method="docker",
         )
         cmd_str = " ".join(cmd)
-        self.assertIn("SBR_VUS_PREALLOCATED=25", cmd_str)
-        self.assertIn("SBR_VUS_MAX=75", cmd_str)
+        self.assertIn("REGRETLB_VUS_PREALLOCATED=25", cmd_str)
+        self.assertIn("REGRETLB_VUS_MAX=75", cmd_str)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	RequestHeader = "X-Sbr-Diagnostic-Id"
+	RequestHeader = "X-Regretlb-Diagnostic-Id"
 	SchemaVersion = 1
 	queueSize     = 1024
 )
@@ -118,7 +118,7 @@ func (e *Events) Emit(at time.Time, event Event) {
 	if event.RequestID == "" {
 		return
 	}
-	record := slog.NewRecord(at.UTC(), slog.LevelInfo, "sbr diagnostic event", 0)
+	record := slog.NewRecord(at.UTC(), slog.LevelInfo, "regretlb diagnostic event", 0)
 	record.AddAttrs(slog.Any("event", event))
 	e.mu.RLock()
 	defer e.mu.RUnlock()
@@ -142,7 +142,7 @@ func (e *Events) run() {
 			e.written.Add(1)
 		}
 	}
-	record := slog.NewRecord(time.Now().UTC(), slog.LevelInfo, "sbr diagnostic summary", 0)
+	record := slog.NewRecord(time.Now().UTC(), slog.LevelInfo, "regretlb diagnostic summary", 0)
 	record.AddAttrs(slog.Uint64("written", e.written.Load()), slog.Uint64("dropped", e.dropped.Load()), slog.Uint64("sample_every", e.every))
 	// Export validates the presence of this record against the saved event count.
 	_ = e.handler.Handle(ctx, record)

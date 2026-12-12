@@ -112,6 +112,7 @@ def read_verified(root, name, expected_sha):
 
 def theme():
     plt.rcParams.update({
+        # Retain the salt so published SVG element IDs remain reproducible.
         "svg.hashsalt": "self-balancing-router-research",
         "svg.fonttype": "none",
         "font.family": "DejaVu Sans",

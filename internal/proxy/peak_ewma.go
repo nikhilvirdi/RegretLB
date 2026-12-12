@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/config"
+	"github.com/nikhilvirdi/regretlb/internal/config"
 )
 
 type latencyEstimate struct {

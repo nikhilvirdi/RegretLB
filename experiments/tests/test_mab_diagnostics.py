@@ -68,8 +68,8 @@ class BanditDiagnosticTest(unittest.TestCase):
             check_bandit(corrupt, MEAN_PENDING_POLICY, 100, window_size=2,
                          pending_penalty=.05, backend_ids=backends)
         settings = {"routing_policy": MEAN_PENDING_POLICY, "configuration": {
-            "policy_configuration": {"SBR_PROXY_MAB_PENDING_PENALTY": "0",
-                                     "SBR_PROXY_MAB_SW_WINDOW": "2"}}}
+            "policy_configuration": {"REGRETLB_PROXY_MAB_PENDING_PENALTY": "0",
+                                     "REGRETLB_PROXY_MAB_SW_WINDOW": "2"}}}
         self.assertEqual(replay_settings(settings), (100, 2, 0))
         decision = {"eligible": ["a", "b"], "arms": [
             {"backend_id": b, "score": mean, "effective_count": 1, "mean_reward": mean, "observed": True, "pending": {
@@ -111,14 +111,19 @@ class BanditDiagnosticTest(unittest.TestCase):
                     selection_winner(corrupted, pending, coefficient)
 
     def test_pending_replay_configuration(self):
-        settings = {"SBR_PROXY_MAB_PENDING_PENALTY": "0.05", "SBR_PROXY_MAB_LATENCY_SCALE": "1s500ms",
-                    "SBR_PROXY_MAB_SW_WINDOW": "1"}
+        settings = {"REGRETLB_PROXY_MAB_PENDING_PENALTY": "0.05", "REGRETLB_PROXY_MAB_LATENCY_SCALE": "1s500ms",
+                    "REGRETLB_PROXY_MAB_SW_WINDOW": "1"}
         meta = {"routing_policy": PENDING_POLICY, "configuration": {"policy_configuration": settings}}
         self.assertEqual(replay_settings(meta), (1500, 1, .05))
-        for key, value in (("SBR_PROXY_MAB_PENDING_PENALTY", "-1"), ("SBR_PROXY_MAB_PENDING_PENALTY", "NaN"),
-                           ("SBR_PROXY_MAB_PENDING_PENALTY", True),
-                           ("SBR_PROXY_MAB_SW_WINDOW", "0"), ("SBR_PROXY_MAB_SW_WINDOW", 1.9),
-                           ("SBR_PROXY_MAB_SW_WINDOW", True), ("SBR_PROXY_MAB_LATENCY_SCALE", "0ms")):
+        legacy = deepcopy(meta)
+        legacy["configuration"]["policy_configuration"] = {
+            "SBR_" + key.removeprefix("REGRETLB_"): value for key, value in settings.items()
+        }
+        self.assertEqual(replay_settings(legacy), (1500, 1, .05))
+        for key, value in (("REGRETLB_PROXY_MAB_PENDING_PENALTY", "-1"), ("REGRETLB_PROXY_MAB_PENDING_PENALTY", "NaN"),
+                           ("REGRETLB_PROXY_MAB_PENDING_PENALTY", True),
+                           ("REGRETLB_PROXY_MAB_SW_WINDOW", "0"), ("REGRETLB_PROXY_MAB_SW_WINDOW", 1.9),
+                           ("REGRETLB_PROXY_MAB_SW_WINDOW", True), ("REGRETLB_PROXY_MAB_LATENCY_SCALE", "0ms")):
             corrupted = deepcopy(meta)
             corrupted["configuration"]["policy_configuration"][key] = value
             with self.assertRaises(ValueError):

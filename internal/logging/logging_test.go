@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/config"
+	"github.com/nikhilvirdi/regretlb/internal/config"
 )
 
 func TestNewJSON(t *testing.T) {

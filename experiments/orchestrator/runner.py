@@ -17,14 +17,14 @@ from typing import Any, Dict, List, Optional
 from .admin import AdminClient, EventExecutionRecord
 from .config import ExperimentConfig, resolve_repo_root
 from .data import DataCollector, DataValidator, IntervalTimeline
-from .docker import DockerLifecycle
+from .docker import DockerLifecycle, compose_service_name
 from .history import ExperimentHistory
 from .integrity import timing_errors, verify_evidence
 from .k6 import K6ExecutionResult, K6Runner
 from .observability import SCHEMA_VERSION, collect_events, collect_metrics, compose_observability, utc_now
 from .sync import SyncCoordinator
 
-logger = logging.getLogger("sbr.orchestrator.runner")
+logger = logging.getLogger("regretlb.orchestrator.runner")
 
 
 def requested_capacity(backends, admin_ports):
@@ -240,7 +240,7 @@ class ExperimentRunner:
                 "deterministic_elements": [
                     "Workload arrival rate schedule and stage durations",
                     "Virtual user allocation and k6 scenario definition",
-                    "Backend random seeds (SBR_BACKEND_<ID>_DELAY_SEED) governing uniform random processing jitter",
+                    "Backend random seeds (REGRETLB_BACKEND_<ID>_DELAY_SEED) governing uniform random processing jitter",
                     "Administrative event timestamps and delay targets",
                 ],
                 "nondeterministic_elements": [
@@ -275,7 +275,7 @@ class ExperimentRunner:
                 json.dump(scenario, f, indent=2)
 
             override_file = run_dir / "compose.override.yaml"
-            override_lines = ["services:", "  proxy:", "    environment:"]
+            override_lines = ["services:", f"  {compose_service_name('proxy')}:", "    environment:"]
             for k, v in sorted(proxy_policy_env.items()):
                 override_lines.append(f'      {k}: "{v}"')
             if observability is not None:
@@ -352,28 +352,28 @@ class ExperimentRunner:
 
         # Derive backend delay seeds
         env = {
-            "SBR_PROXY_POLICY": policy,
-            "SBR_PROXY_PORT": str(self.config.proxy_port),
-            "SBR_BACKEND_ADMIN_TOKEN": self.config.admin_token,
-            "SBR_BACKEND_A_ADMIN_PORT": str(self.config.admin_ports["backend-a"]),
-            "SBR_BACKEND_B_ADMIN_PORT": str(self.config.admin_ports["backend-b"]),
-            "SBR_BACKEND_C_ADMIN_PORT": str(self.config.admin_ports["backend-c"]),
-            "SBR_BACKEND_D_ADMIN_PORT": str(self.config.admin_ports["backend-d"]),
-            "SBR_BACKEND_E_ADMIN_PORT": str(self.config.admin_ports["backend-e"]),
-            "SBR_BACKEND_A_DELAY_SEED": str(trial_seed + 1),
-            "SBR_BACKEND_B_DELAY_SEED": str(trial_seed + 2),
-            "SBR_BACKEND_C_DELAY_SEED": str(trial_seed + 3),
-            "SBR_BACKEND_D_DELAY_SEED": str(trial_seed + 4),
-            "SBR_BACKEND_E_DELAY_SEED": str(trial_seed + 5),
+            "REGRETLB_PROXY_POLICY": policy,
+            "REGRETLB_PROXY_PORT": str(self.config.proxy_port),
+            "REGRETLB_BACKEND_ADMIN_TOKEN": self.config.admin_token,
+            "REGRETLB_BACKEND_A_ADMIN_PORT": str(self.config.admin_ports["backend-a"]),
+            "REGRETLB_BACKEND_B_ADMIN_PORT": str(self.config.admin_ports["backend-b"]),
+            "REGRETLB_BACKEND_C_ADMIN_PORT": str(self.config.admin_ports["backend-c"]),
+            "REGRETLB_BACKEND_D_ADMIN_PORT": str(self.config.admin_ports["backend-d"]),
+            "REGRETLB_BACKEND_E_ADMIN_PORT": str(self.config.admin_ports["backend-e"]),
+            "REGRETLB_BACKEND_A_DELAY_SEED": str(trial_seed + 1),
+            "REGRETLB_BACKEND_B_DELAY_SEED": str(trial_seed + 2),
+            "REGRETLB_BACKEND_C_DELAY_SEED": str(trial_seed + 3),
+            "REGRETLB_BACKEND_D_DELAY_SEED": str(trial_seed + 4),
+            "REGRETLB_BACKEND_E_DELAY_SEED": str(trial_seed + 5),
         }
         env.update(proxy_policy_env)
         for backend, fields in capacity.items():
-            prefix = f"SBR_{backend.upper().replace('-', '_')}"
+            prefix = f"REGRETLB_{backend.upper().replace('-', '_')}"
             env.update({f"{prefix}_{field.upper()}": str(value) for field, value in fields.items()})
 
         # Write trial-scoped compose override ensuring policy settings reach proxy
         override_file = run_dir / "compose.override.yaml"
-        override_lines = ["services:", "  proxy:", "    environment:"]
+        override_lines = ["services:", f"  {compose_service_name('proxy')}:", "    environment:"]
         for k, v in sorted(proxy_policy_env.items()):
             override_lines.append(f'      {k}: "{v}"')
         if observability is not None:

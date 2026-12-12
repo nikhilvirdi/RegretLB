@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://github.com/nikhilvirdi/self-balancing-router/experiments/schema.json",
+  "$id": "https://github.com/nikhilvirdi/regretlb/experiments/schema.json",
   "title": "Workload Scenario and Catalog Schema",
-  "description": "JSON schema for validating experimental workload scenarios and scenario catalogs in self-balancing-router.",
+  "description": "JSON schema for validating experimental workload scenarios and scenario catalogs in RegretLB.",
   "oneOf": [
     { "$ref": "#/$defs/scenario" },
     { "$ref": "#/$defs/catalog" }

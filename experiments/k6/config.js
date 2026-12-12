@@ -1,6 +1,6 @@
 /**
  * Scenario translation and configuration builder for Grafana k6 workload generation.
- * Consumes standardized self-balancing-router scenario specifications and generates
+ * Consumes standardized RegretLB scenario specifications and generates
  * open-loop k6 scenario options, virtual user sizing, request parameters, and metric classifications.
  */
 
@@ -75,22 +75,22 @@ export function calculateVUs(targetRPS, envOverrides = {}) {
   let preAllocOverride = null;
   let maxOverride = null;
 
-  if (envOverrides.SBR_VUS_PREALLOCATED !== undefined && envOverrides.SBR_VUS_PREALLOCATED !== '') {
-    preAllocOverride = parseInt(envOverrides.SBR_VUS_PREALLOCATED, 10);
+  if (envOverrides.REGRETLB_VUS_PREALLOCATED !== undefined && envOverrides.REGRETLB_VUS_PREALLOCATED !== '') {
+    preAllocOverride = parseInt(envOverrides.REGRETLB_VUS_PREALLOCATED, 10);
     if (isNaN(preAllocOverride) || preAllocOverride <= 0) {
-      throw new Error(`Invalid SBR_VUS_PREALLOCATED: must be a positive integer, got "${envOverrides.SBR_VUS_PREALLOCATED}"`);
+      throw new Error(`Invalid REGRETLB_VUS_PREALLOCATED: must be a positive integer, got "${envOverrides.REGRETLB_VUS_PREALLOCATED}"`);
     }
   }
 
-  if (envOverrides.SBR_VUS_MAX !== undefined && envOverrides.SBR_VUS_MAX !== '') {
-    maxOverride = parseInt(envOverrides.SBR_VUS_MAX, 10);
+  if (envOverrides.REGRETLB_VUS_MAX !== undefined && envOverrides.REGRETLB_VUS_MAX !== '') {
+    maxOverride = parseInt(envOverrides.REGRETLB_VUS_MAX, 10);
     if (isNaN(maxOverride) || maxOverride <= 0) {
-      throw new Error(`Invalid SBR_VUS_MAX: must be a positive integer, got "${envOverrides.SBR_VUS_MAX}"`);
+      throw new Error(`Invalid REGRETLB_VUS_MAX: must be a positive integer, got "${envOverrides.REGRETLB_VUS_MAX}"`);
     }
   }
 
   if (preAllocOverride !== null && maxOverride !== null && preAllocOverride > maxOverride) {
-    throw new Error(`SBR_VUS_PREALLOCATED (${preAllocOverride}) cannot exceed SBR_VUS_MAX (${maxOverride})`);
+    throw new Error(`REGRETLB_VUS_PREALLOCATED (${preAllocOverride}) cannot exceed REGRETLB_VUS_MAX (${maxOverride})`);
   }
 
   // Dynamic baseline sizing:
@@ -123,7 +123,7 @@ export function calculateVUs(targetRPS, envOverrides = {}) {
 export function constructTargetURL(proxyUrl = 'http://127.0.0.1:8080', requestPath = '/api/workload') {
   const trimmedUrl = String(proxyUrl).trim().replace(/\/+$/, '');
   if (!/^https?:\/\//i.test(trimmedUrl)) {
-    throw new Error(`Invalid SBR_PROXY_URL: must start with http:// or https://, got "${proxyUrl}"`);
+    throw new Error(`Invalid REGRETLB_PROXY_URL: must start with http:// or https://, got "${proxyUrl}"`);
   }
 
   const trimmedPath = String(requestPath).trim();
@@ -149,7 +149,7 @@ export function buildK6Options(scenario, envOverrides = {}) {
     throw new Error('scenario workload must define at least one stage');
   }
 
-  const gracefulStop = envOverrides.SBR_GRACEFUL_STOP || '5s';
+  const gracefulStop = envOverrides.REGRETLB_GRACEFUL_STOP || '5s';
   const pattern = scenario.workload.pattern || 'constant';
   const k6Scenarios = {};
 
@@ -302,24 +302,24 @@ export function formatSummaryReport(data, scenario, metadata = {}) {
 
   const httpReqs = getMetric('http_reqs');
   const duration = getMetric('http_req_duration');
-  const successDuration = getMetric('sbr_successful_duration');
-  const measurementDuration = getMetric('sbr_measurement_duration');
+  const successDuration = getMetric('regretlb_successful_duration');
+  const measurementDuration = getMetric('regretlb_measurement_duration');
   const droppedIters = getMetric('dropped_iterations');
 
   const totalReqs = httpReqs ? (httpReqs.count || 0) : 0;
   const droppedCount = droppedIters ? (droppedIters.count || 0) : 0;
 
-  const successReqs = getMetric('sbr_successful_requests');
-  const overloadReqs = getMetric('sbr_overload_requests_503');
-  const backendOverloadReqs = getMetric('sbr_backend_overload_503');
-  const proxyOverloadReqs = getMetric('sbr_proxy_overload_503');
-  const unknownOverloadReqs = getMetric('sbr_unknown_overload_503');
-  const httpErrReqs = getMetric('sbr_other_http_errors');
-  const transportErrReqs = getMetric('sbr_transport_errors');
+  const successReqs = getMetric('regretlb_successful_requests');
+  const overloadReqs = getMetric('regretlb_overload_requests_503');
+  const backendOverloadReqs = getMetric('regretlb_backend_overload_503');
+  const proxyOverloadReqs = getMetric('regretlb_proxy_overload_503');
+  const unknownOverloadReqs = getMetric('regretlb_unknown_overload_503');
+  const httpErrReqs = getMetric('regretlb_other_http_errors');
+  const transportErrReqs = getMetric('regretlb_transport_errors');
 
   return {
     metadata: {
-      generator: 'self-balancing-router-k6-workload-generator',
+      generator: 'regretlb-k6-workload-generator',
       scenario_id: scenario.id,
       scenario_name: scenario.name,
       routing_policy: metadata.policy || 'unspecified',

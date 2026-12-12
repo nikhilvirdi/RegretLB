@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/config"
+	"github.com/nikhilvirdi/regretlb/internal/config"
 )
 
 const testTimeout = 5 * time.Second

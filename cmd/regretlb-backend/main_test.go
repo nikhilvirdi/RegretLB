@@ -6,7 +6,7 @@ import (
 )
 
 func TestRunConfigError(t *testing.T) {
-	t.Setenv("SBR_BACKEND_ID", "INVALID_UPPERCASE")
+	t.Setenv("REGRETLB_BACKEND_ID", "INVALID_UPPERCASE")
 	if code := run(); code != 1 {
 		t.Fatalf("run() = %d, want 1 for configuration error", code)
 	}
@@ -19,7 +19,7 @@ func TestRunListenError(t *testing.T) {
 	}
 	defer func() { _ = listener.Close() }()
 
-	t.Setenv("SBR_BACKEND_LISTEN_ADDR", listener.Addr().String())
+	t.Setenv("REGRETLB_BACKEND_LISTEN_ADDR", listener.Addr().String())
 	if code := run(); code != 1 {
 		t.Fatalf("run() = %d, want 1 for occupied address error", code)
 	}

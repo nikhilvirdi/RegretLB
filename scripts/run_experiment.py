@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Entrypoint script for self-balancing-router experiment orchestrator.
+Entrypoint script for RegretLB experiment orchestrator.
 """
 
 from pathlib import Path

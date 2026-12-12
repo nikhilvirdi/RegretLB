@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/config"
-	"github.com/nikhilvirdi/self-balancing-router/internal/telemetry"
+	"github.com/nikhilvirdi/regretlb/internal/config"
+	"github.com/nikhilvirdi/regretlb/internal/telemetry"
 )
 
 func testMeanPending(t *testing.T, registry *Registry, size int, penalty float64) (*banditPolicy[windowedArmState], *requestTracker, *slidingWindowUCB) {
@@ -198,7 +198,7 @@ func TestMeanPendingColdForgottenAndHealth(t *testing.T) {
 func TestComparatorConfiguration(t *testing.T) {
 	for _, name := range []config.ProxyPolicy{config.PolicySlidingWindowMeanPending, config.PolicyFullScanPeakEWMA} {
 		t.Run(string(name), func(t *testing.T) {
-			cfg, err := config.LoadProxy(func(k string) (string, bool) { return string(name), k == "SBR_PROXY_POLICY" })
+			cfg, err := config.LoadProxy(func(k string) (string, bool) { return string(name), k == "REGRETLB_PROXY_POLICY" })
 			if err != nil || cfg.Policy != name || cfg.MABPendingPenalty != .05 || cfg.MABSWWindow != 1000 || cfg.MABLatencyScale != 100*time.Millisecond {
 				t.Fatalf("config %+v, %v", cfg, err)
 			}
@@ -235,9 +235,9 @@ func TestComparatorConfiguration(t *testing.T) {
 				}
 			}
 			values := map[string]string{
-				"SBR_PROXY_POLICY": string(name), "SBR_PROXY_MAB_SW_WINDOW": "17",
-				"SBR_PROXY_MAB_PENDING_PENALTY": "0", "SBR_PROXY_MAB_LATENCY_SCALE": "250ms",
-				"SBR_PROXY_PEAK_EWMA_DECAY": "8s", "SBR_PROXY_PEAK_EWMA_INITIAL_RTT": "7ms",
+				"REGRETLB_PROXY_POLICY": string(name), "REGRETLB_PROXY_MAB_SW_WINDOW": "17",
+				"REGRETLB_PROXY_MAB_PENDING_PENALTY": "0", "REGRETLB_PROXY_MAB_LATENCY_SCALE": "250ms",
+				"REGRETLB_PROXY_PEAK_EWMA_DECAY": "8s", "REGRETLB_PROXY_PEAK_EWMA_INITIAL_RTT": "7ms",
 			}
 			load := func() (config.ProxyConfig, error) {
 				return config.LoadProxy(func(key string) (string, bool) { value, ok := values[key]; return value, ok })
@@ -247,7 +247,7 @@ func TestComparatorConfiguration(t *testing.T) {
 				cfg.PeakEWMADecay != 8*time.Second || cfg.PeakEWMAInitialRTT != 7*time.Millisecond {
 				t.Fatalf("overrides %+v: %v", cfg, err)
 			}
-			for _, key := range []string{"SBR_PROXY_MAB_SW_WINDOW", "SBR_PROXY_MAB_PENDING_PENALTY", "SBR_PROXY_MAB_LATENCY_SCALE", "SBR_PROXY_PEAK_EWMA_DECAY", "SBR_PROXY_PEAK_EWMA_INITIAL_RTT"} {
+			for _, key := range []string{"REGRETLB_PROXY_MAB_SW_WINDOW", "REGRETLB_PROXY_MAB_PENDING_PENALTY", "REGRETLB_PROXY_MAB_LATENCY_SCALE", "REGRETLB_PROXY_PEAK_EWMA_DECAY", "REGRETLB_PROXY_PEAK_EWMA_INITIAL_RTT"} {
 				old := values[key]
 				values[key] = "invalid"
 				if _, err := load(); err == nil || !strings.Contains(err.Error(), key) {
@@ -388,7 +388,7 @@ func TestComparatorConcurrentFeedback(t *testing.T) {
 		t.Run(string(name), func(t *testing.T) {
 			backends := newTestRegistry(t, "a", "b", "c").Eligible()
 			tracker := newRequestTracker(backends)
-			cfg, err := config.LoadProxy(func(k string) (string, bool) { return string(name), k == "SBR_PROXY_POLICY" })
+			cfg, err := config.LoadProxy(func(k string) (string, bool) { return string(name), k == "REGRETLB_PROXY_POLICY" })
 			if err != nil {
 				t.Fatal(err)
 			}

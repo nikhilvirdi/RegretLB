@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/config"
+	"github.com/nikhilvirdi/regretlb/internal/config"
 )
 
 func TestConfiguredPolicies(t *testing.T) {
@@ -44,15 +44,15 @@ func TestConfiguredPolicies(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			urls := identityBackends(t, 2)
 			values := map[string]string{
-				"SBR_PROXY_LISTEN_ADDR":          "127.0.0.1:0",
-				"SBR_PROXY_HEALTH_CHECK_ENABLED": "false",
-				"SBR_PROXY_BACKENDS":             "backend-a=" + urls[0] + ",backend-b=" + urls[1],
+				"REGRETLB_PROXY_LISTEN_ADDR":          "127.0.0.1:0",
+				"REGRETLB_PROXY_HEALTH_CHECK_ENABLED": "false",
+				"REGRETLB_PROXY_BACKENDS":             "backend-a=" + urls[0] + ",backend-b=" + urls[1],
 			}
 			if tt.value != "" {
-				values["SBR_PROXY_POLICY"] = tt.value
+				values["REGRETLB_PROXY_POLICY"] = tt.value
 			}
 			if tt.value == "p2c" || tt.value == "p2c-peak-ewma" {
-				values["SBR_PROXY_P2C_SEED"] = fmt.Sprint(seed)
+				values["REGRETLB_PROXY_P2C_SEED"] = fmt.Sprint(seed)
 			}
 			cfg, err := config.LoadProxy(func(key string) (string, bool) {
 				value, ok := values[key]

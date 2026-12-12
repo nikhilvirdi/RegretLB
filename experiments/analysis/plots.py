@@ -240,6 +240,7 @@ def save_figure(fig, base):
 
 def render_all(aggregates, comparisons, offered, directory):
     index = lookup(aggregates)
+    # Retain the salt so archived SVG element IDs remain reproducible.
     with plt.rc_context({"font.family": "DejaVu Sans", "font.size": 9, "axes.spines.top": False,
                          "axes.spines.right": False, "svg.fonttype": "none", "svg.hashsalt": "sbr-analysis"}):
         for name, render in (

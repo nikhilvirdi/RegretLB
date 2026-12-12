@@ -22,10 +22,10 @@ func loadHealthCheck(lookupEnv func(string) (string, bool)) (HealthCheckConfig, 
 		FailureThreshold:  2,
 		RecoveryThreshold: 2,
 	}
-	if value, ok := lookupEnv("SBR_PROXY_HEALTH_CHECK_ENABLED"); ok {
+	if value, ok := lookupEnv("REGRETLB_PROXY_HEALTH_CHECK_ENABLED"); ok {
 		enabled, err := strconv.ParseBool(value)
 		if err != nil {
-			return HealthCheckConfig{}, fmt.Errorf("invalid SBR_PROXY_HEALTH_CHECK_ENABLED %q: expected a boolean", value)
+			return HealthCheckConfig{}, fmt.Errorf("invalid REGRETLB_PROXY_HEALTH_CHECK_ENABLED %q: expected a boolean", value)
 		}
 		cfg.Enabled = enabled
 	}
@@ -33,8 +33,8 @@ func loadHealthCheck(lookupEnv func(string) (string, bool)) (HealthCheckConfig, 
 		key string
 		dst *time.Duration
 	}{
-		{"SBR_PROXY_HEALTH_CHECK_INTERVAL", &cfg.Interval},
-		{"SBR_PROXY_HEALTH_CHECK_TIMEOUT", &cfg.Timeout},
+		{"REGRETLB_PROXY_HEALTH_CHECK_INTERVAL", &cfg.Interval},
+		{"REGRETLB_PROXY_HEALTH_CHECK_TIMEOUT", &cfg.Timeout},
 	} {
 		if value, ok := lookupEnv(setting.key); ok {
 			duration, err := time.ParseDuration(value)
@@ -45,14 +45,14 @@ func loadHealthCheck(lookupEnv func(string) (string, bool)) (HealthCheckConfig, 
 		}
 	}
 	if cfg.Timeout >= cfg.Interval {
-		return HealthCheckConfig{}, fmt.Errorf("SBR_PROXY_HEALTH_CHECK_TIMEOUT (%s) must be less than SBR_PROXY_HEALTH_CHECK_INTERVAL (%s)", cfg.Timeout, cfg.Interval)
+		return HealthCheckConfig{}, fmt.Errorf("REGRETLB_PROXY_HEALTH_CHECK_TIMEOUT (%s) must be less than REGRETLB_PROXY_HEALTH_CHECK_INTERVAL (%s)", cfg.Timeout, cfg.Interval)
 	}
 	for _, setting := range []struct {
 		key string
 		dst *int
 	}{
-		{"SBR_PROXY_HEALTH_FAILURE_THRESHOLD", &cfg.FailureThreshold},
-		{"SBR_PROXY_HEALTH_RECOVERY_THRESHOLD", &cfg.RecoveryThreshold},
+		{"REGRETLB_PROXY_HEALTH_FAILURE_THRESHOLD", &cfg.FailureThreshold},
+		{"REGRETLB_PROXY_HEALTH_RECOVERY_THRESHOLD", &cfg.RecoveryThreshold},
 	} {
 		if value, ok := lookupEnv(setting.key); ok {
 			threshold, err := strconv.Atoi(value)

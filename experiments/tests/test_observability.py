@@ -10,7 +10,7 @@ from experiments.orchestrator.observability import collect_events, collect_metri
 
 
 def record(message, service, **fields):
-    return json.dumps(dict(msg=f"sbr diagnostic {message}", diagnostic_schema=1,
+    return json.dumps(dict(msg=f"regretlb diagnostic {message}", diagnostic_schema=1,
                            diagnostic_service=service, time="2026-01-01T00:00:00Z", **fields)).encode() + b"\n"
 
 
@@ -19,14 +19,15 @@ class ObservabilityExportTest(unittest.TestCase):
         base = compose_observability(["backend-a"], 1)
         detailed = compose_observability(["backend-a"], 1, bandit_trace=True)
         self.assertEqual(detailed[1:], base)
-        self.assertEqual(detailed[0], '      SBR_PROXY_BANDIT_TRACE: "true"')
+        self.assertIn('  regretlb-backend-a:', base)
+        self.assertEqual(detailed[0], '      REGRETLB_PROXY_BANDIT_TRACE: "true"')
 
     def test_complete_export_preserves_request_ids_and_filters_application_logs(self):
         request_id = "test-request"
         logs = io.BytesIO(
             b'{"msg":"normal application message","data":"not exported"}\n'
             + record("event", "proxy", event={"kind": "backend_selected", "request_id": request_id})
-            + record("event", "backend-a", event={"kind": "queue_admitted", "request_id": request_id})
+            + record("event", "backend-a", event={"kind": "queue_admitted", "request_id": request_id}).replace(b"regretlb diagnostic", b"sbr diagnostic")
             + record("summary", "proxy", written=1, dropped=0, sample_every=10)
             + record("summary", "backend-a", written=1, dropped=0, sample_every=10)
         )
@@ -39,7 +40,7 @@ class ObservabilityExportTest(unittest.TestCase):
         self.assertNotIn("not exported", output.getvalue())
 
     def test_reports_dropped_malformed_and_missing_records(self):
-        logs = io.BytesIO(b'{"msg":"sbr diagnostic event"\n' + record("summary", "proxy", written=2, dropped=1, sample_every=1))
+        logs = io.BytesIO(b'{"msg":"regretlb diagnostic event"\n' + record("summary", "proxy", written=2, dropped=1, sample_every=1))
         counts, summaries, errors = export_events(logs, io.StringIO(), ["proxy", "backend-a"], 1)
         self.assertEqual(counts, {})
         self.assertEqual(summaries["proxy"]["dropped"], 1)
@@ -48,7 +49,10 @@ class ObservabilityExportTest(unittest.TestCase):
     def test_metrics_failure_and_existing_artifact_are_preserved(self):
         docker = Mock()
 
+        captured = []
+
         def capture(args, output):
+            captured.append(args)
             if args == ["stop"]:
                 raise subprocess.TimeoutExpired("compose stop", 40)
             if args[0] == "logs":
@@ -64,6 +68,8 @@ class ObservabilityExportTest(unittest.TestCase):
             metadata = {"snapshots": [], "errors": []}
             collect_metrics(docker, run_dir, ["proxy"], "before", metadata)
             collect_events(docker, run_dir, ["proxy"], 1, metadata)
+            self.assertEqual(captured, [["port", "regretlb-proxy", "9464"], ["stop"],
+                                        ["logs", "--no-color", "--no-log-prefix", "regretlb-proxy"]])
             self.assertEqual(metadata["snapshots"], [])
             self.assertEqual(existing.read_text(encoding="utf-8"), "existing\n")
             self.assertEqual(metadata["errors"], ["before metrics for proxy: ValueError",

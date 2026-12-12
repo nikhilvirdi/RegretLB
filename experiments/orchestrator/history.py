@@ -13,7 +13,7 @@ from pathlib import Path
 import tempfile
 from typing import Any, Dict, List, Optional
 
-logger = logging.getLogger("sbr.orchestrator.history")
+logger = logging.getLogger("regretlb.orchestrator.history")
 
 INDEX_JSON_NAME = "index.json"
 INDEX_MD_NAME = "INDEX.md"
@@ -244,7 +244,7 @@ class ExperimentHistory:
                 "# Experimentation Research Journal",
                 "",
                 "This journal documents research hypotheses, configuration changes, empirical observations,",
-                "and comparative conclusions across benchmark evaluations in `self-balancing-router`.",
+                "and comparative conclusions across benchmark evaluations in `RegretLB`.",
                 "",
                 "## Research Objectives",
                 "- Evaluate adaptive HTTP load-balancing policies against heterogeneous, non-stationary backend performance.",

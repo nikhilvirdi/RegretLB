@@ -16,7 +16,7 @@ from ..degradation_recovery import (
 )
 from ..orchestrator.data import compute_latency_stats
 from ..validate_scenarios import parse_go_duration
-from .data import POLICY_DEFAULTS, require
+from .data import POLICY_DEFAULTS, normalize_policy_settings, require
 
 PENDING_POLICY = "sliding-window-ucb-pending"
 MEAN_PENDING_POLICY = "sliding-window-mean-pending"
@@ -203,13 +203,13 @@ def check_bandit(selections, policy, scale_ms, window_size=1000, pending_penalty
 def replay_settings(meta):
     if meta["routing_policy"] not in PENDING_POLICIES:
         return 100, 1000, None
-    settings = meta["configuration"]["policy_configuration"]
-    penalty = settings["SBR_PROXY_MAB_PENDING_PENALTY"]
-    window = settings.get("SBR_PROXY_MAB_SW_WINDOW", 1000)
+    settings = normalize_policy_settings(meta["configuration"]["policy_configuration"])
+    penalty = settings["REGRETLB_PROXY_MAB_PENDING_PENALTY"]
+    window = settings.get("REGRETLB_PROXY_MAB_SW_WINDOW", 1000)
     require(type(penalty) in (str, int, float) and type(window) in (str, int)
             and re.fullmatch(r"\+?\d+", str(window).strip()), "Invalid pending policy configuration types")
     penalty, window = float(penalty), int(window)
-    scale = settings.get("SBR_PROXY_MAB_LATENCY_SCALE", "100ms")
+    scale = settings.get("REGRETLB_PROXY_MAB_LATENCY_SCALE", "100ms")
     parts = re.findall(r"\d+(?:\.\d+)?(?:ns|us|µs|ms|s|m|h)", scale)
     require("".join(parts) == scale and parts, "Invalid reward latency scale")
     scale_ms = sum(parse_go_duration(part) for part in parts) * 1000
@@ -239,12 +239,12 @@ def audit(path):
             "k6, CSV or summary counts disagree, or offered load failed validation")
     config = meta["configuration"]
     settings = config["workload"]
-    policy_settings = dict(config["policy_configuration"])
+    policy_settings = normalize_policy_settings(config["policy_configuration"])
     if meta["routing_policy"] in PENDING_POLICIES:
         replay_settings(meta)
-        for key in ("SBR_PROXY_MAB_PENDING_PENALTY", "SBR_PROXY_MAB_SW_WINDOW", "SBR_PROXY_MAB_LATENCY_SCALE"):
+        for key in ("REGRETLB_PROXY_MAB_PENDING_PENALTY", "REGRETLB_PROXY_MAB_SW_WINDOW", "REGRETLB_PROXY_MAB_LATENCY_SCALE"):
             policy_settings.pop(key, None)
-    require(policy_settings.pop("SBR_PROXY_POLICY") == meta["routing_policy"] and
+    require(policy_settings.pop("REGRETLB_PROXY_POLICY") == meta["routing_policy"] and
             (POLICY_DEFAULTS | policy_settings) == POLICY_DEFAULTS and config["http_timeout"] == 5,
             "Unsupported policy parameters or client timeout")
     stage, = scenario["workload"]["stages"]
@@ -267,12 +267,12 @@ def audit(path):
     backend_metrics = {b: read_metrics(path / f"observability-after-{b}.prom") for b in BACKENDS}
     errors, clocks = verify_traces(traces, proxy, backend_metrics)
     require(not errors, "; ".join(errors))
-    require(all(proxy.get(f'sbr_proxy_requests_total{{status="{code}"}}', 0) == n for code, n in counts.items())
+    require(all(proxy.get(f'regretlb_proxy_requests_total{{status="{code}"}}', 0) == n for code, n in counts.items())
             and len(traces) == counts.total(), "Proxy terminal counts and k6 disagree")
     for b in BACKENDS:
         before = read_metrics(path / f"observability-before-{b}.prom")
-        require(before["sbr_backend_workers_capacity"] == 4 and before["sbr_backend_queue_capacity"] == 32
-                and proxy[f'sbr_proxy_backend_health{{backend="{b}",state="healthy"}}'] == 1,
+        require(before["regretlb_backend_workers_capacity"] == 4 and before["regretlb_backend_queue_capacity"] == 32
+                and proxy[f'regretlb_proxy_backend_health{{backend="{b}",state="healthy"}}'] == 1,
                 "Backend health or capacity differs from protocol")
     selections = [(at, event, trace) for trace in traces.values() for at, event in [trace["backend_selected"]]]
     selections.sort(key=lambda x: int(x[1]["request_id"].rsplit("-", 1)[1]))

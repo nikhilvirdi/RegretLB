@@ -19,14 +19,14 @@ func TestComposeConfigurationFiles(t *testing.T) {
 	baseContent := string(baseData)
 
 	// Base deployment must define proxy and five backends
-	for _, svc := range []string{"proxy:", "backend-a:", "backend-b:", "backend-c:", "backend-d:", "backend-e:"} {
-		if !strings.Contains(baseContent, svc) {
+	for _, svc := range []string{"regretlb-proxy", "regretlb-backend-a", "regretlb-backend-b", "regretlb-backend-c", "regretlb-backend-d", "regretlb-backend-e"} {
+		if !strings.Contains(baseContent, "\n  "+svc+":") {
 			t.Errorf("base compose.yaml missing service %s", svc)
 		}
 	}
 
 	// Base deployment must have default proxy port 8080 and no admin ports published
-	if !strings.Contains(baseContent, "127.0.0.1:${SBR_PROXY_PORT:-8080}:8080") {
+	if !strings.Contains(baseContent, "127.0.0.1:${REGRETLB_PROXY_PORT:-8080}:8080") {
 		t.Errorf("base compose.yaml missing configurable proxy port with 8080 default")
 	}
 	if strings.Contains(baseContent, "9090") {
@@ -40,8 +40,8 @@ func TestComposeConfigurationFiles(t *testing.T) {
 	expContent := string(expData)
 
 	// Experimental deployment must configure all five backends
-	for _, svc := range []string{"backend-a:", "backend-b:", "backend-c:", "backend-d:", "backend-e:"} {
-		if !strings.Contains(expContent, svc) {
+	for _, svc := range []string{"regretlb-backend-a", "regretlb-backend-b", "regretlb-backend-c", "regretlb-backend-d", "regretlb-backend-e"} {
+		if !strings.Contains(expContent, "\n  "+svc+":") {
 			t.Errorf("compose.experiments.yaml missing service %s", svc)
 		}
 	}
@@ -53,13 +53,13 @@ func TestComposeConfigurationFiles(t *testing.T) {
 		}
 	}
 
-	// Must require SBR_BACKEND_ADMIN_TOKEN
-	if !strings.Contains(expContent, "SBR_BACKEND_ADMIN_TOKEN: \"${SBR_BACKEND_ADMIN_TOKEN:?") {
-		t.Errorf("compose.experiments.yaml must require SBR_BACKEND_ADMIN_TOKEN")
+	// Must require REGRETLB_BACKEND_ADMIN_TOKEN
+	if !strings.Contains(expContent, "REGRETLB_BACKEND_ADMIN_TOKEN: \"${REGRETLB_BACKEND_ADMIN_TOKEN:?") {
+		t.Errorf("compose.experiments.yaml must require REGRETLB_BACKEND_ADMIN_TOKEN")
 	}
 
 	// Must enable round-robin policy by default
-	if !strings.Contains(expContent, "SBR_PROXY_POLICY: \"${SBR_PROXY_POLICY:-round-robin}\"") {
+	if !strings.Contains(expContent, "REGRETLB_PROXY_POLICY: \"${REGRETLB_PROXY_POLICY:-round-robin}\"") {
 		t.Errorf("compose.experiments.yaml must configure round-robin proxy policy")
 	}
 }
@@ -80,15 +80,15 @@ func TestDockerComposeConfigValidation(t *testing.T) {
 
 	// 2. Merged Compose config validation without token should fail
 	cmdNoToken := exec.Command("docker", "compose", "-f", basePath, "-f", expPath, "config", "--quiet")
-	// Ensure SBR_BACKEND_ADMIN_TOKEN is unset in environment
-	cmdNoToken.Env = filterEnv(os.Environ(), "SBR_BACKEND_ADMIN_TOKEN")
+	// Ensure REGRETLB_BACKEND_ADMIN_TOKEN is unset in environment
+	cmdNoToken.Env = filterEnv(os.Environ(), "REGRETLB_BACKEND_ADMIN_TOKEN")
 	if out, err := cmdNoToken.CombinedOutput(); err == nil {
 		t.Fatalf("docker compose config expected error with missing token, succeeded: %s", string(out))
 	}
 
 	// 3. Merged Compose config validation with token should succeed
 	cmdWithToken := exec.Command("docker", "compose", "-f", basePath, "-f", expPath, "config", "--quiet")
-	cmdWithToken.Env = append(filterEnv(os.Environ(), "SBR_BACKEND_ADMIN_TOKEN"), "SBR_BACKEND_ADMIN_TOKEN=test-token-1234567890")
+	cmdWithToken.Env = append(filterEnv(os.Environ(), "REGRETLB_BACKEND_ADMIN_TOKEN"), "REGRETLB_BACKEND_ADMIN_TOKEN=test-token-1234567890")
 	if out, err := cmdWithToken.CombinedOutput(); err != nil {
 		t.Fatalf("docker compose config on merged files failed: %v, output: %s", err, string(out))
 	}

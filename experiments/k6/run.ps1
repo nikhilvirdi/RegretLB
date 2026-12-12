@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-    Executes a scenario-driven k6 benchmark workload for self-balancing-router.
+    Executes a scenario-driven k6 benchmark workload for RegretLB.
 
 .DESCRIPTION
-    Runs the Grafana k6 workload generator against self-balancing-router proxy.
+    Runs the Grafana k6 workload generator against RegretLB proxy.
     Automatically detects whether a local k6 binary is installed or falls back
     to running grafana/k6 via Docker.
 
@@ -89,20 +89,20 @@ if ($hasLocalK6) {
     Write-Host "[k6 runner] Using local k6 binary..." -ForegroundColor Cyan
 
     $envArgs = @(
-        "-e", "SBR_SCENARIO=$Scenario",
-        "-e", "SBR_PROXY_URL=$ProxyUrl",
-        "-e", "SBR_PROXY_POLICY=$Policy",
-        "-e", "SBR_HTTP_TIMEOUT=$HttpTimeout"
+        "-e", "REGRETLB_SCENARIO=$Scenario",
+        "-e", "REGRETLB_PROXY_URL=$ProxyUrl",
+        "-e", "REGRETLB_PROXY_POLICY=$Policy",
+        "-e", "REGRETLB_HTTP_TIMEOUT=$HttpTimeout"
     )
 
     if ($Output -ne "") {
-        $envArgs += @("-e", "SBR_SUMMARY_OUTPUT=$Output")
+        $envArgs += @("-e", "REGRETLB_SUMMARY_OUTPUT=$Output")
     }
     if ($PreallocatedVUs -gt 0) {
-        $envArgs += @("-e", "SBR_VUS_PREALLOCATED=$PreallocatedVUs")
+        $envArgs += @("-e", "REGRETLB_VUS_PREALLOCATED=$PreallocatedVUs")
     }
     if ($MaxVUs -gt 0) {
-        $envArgs += @("-e", "SBR_VUS_MAX=$MaxVUs")
+        $envArgs += @("-e", "REGRETLB_VUS_MAX=$MaxVUs")
     }
 
     $allArgs = @("run") + $envArgs + @($workloadScript)
@@ -118,20 +118,20 @@ if ($hasLocalK6) {
     }
 
     $dockerEnvArgs = @(
-        "-e", "SBR_SCENARIO=$Scenario",
-        "-e", "SBR_PROXY_URL=$dockerProxyUrl",
-        "-e", "SBR_PROXY_POLICY=$Policy",
-        "-e", "SBR_HTTP_TIMEOUT=$HttpTimeout"
+        "-e", "REGRETLB_SCENARIO=$Scenario",
+        "-e", "REGRETLB_PROXY_URL=$dockerProxyUrl",
+        "-e", "REGRETLB_PROXY_POLICY=$Policy",
+        "-e", "REGRETLB_HTTP_TIMEOUT=$HttpTimeout"
     )
 
     if ($Output -ne "") {
-        $dockerEnvArgs += @("-e", "SBR_SUMMARY_OUTPUT=/workspace/$Output")
+        $dockerEnvArgs += @("-e", "REGRETLB_SUMMARY_OUTPUT=/workspace/$Output")
     }
     if ($PreallocatedVUs -gt 0) {
-        $dockerEnvArgs += @("-e", "SBR_VUS_PREALLOCATED=$PreallocatedVUs")
+        $dockerEnvArgs += @("-e", "REGRETLB_VUS_PREALLOCATED=$PreallocatedVUs")
     }
     if ($MaxVUs -gt 0) {
-        $dockerEnvArgs += @("-e", "SBR_VUS_MAX=$MaxVUs")
+        $dockerEnvArgs += @("-e", "REGRETLB_VUS_MAX=$MaxVUs")
     }
 
     $dockerArgs = @(

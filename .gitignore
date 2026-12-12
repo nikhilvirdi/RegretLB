@@ -3,6 +3,8 @@
 *.test
 /proxy
 /backend
+/regretlb-proxy
+/regretlb-backend
 /bin/
 /build/
 /dist/

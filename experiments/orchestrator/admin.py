@@ -78,7 +78,7 @@ class AdminClient:
         headers = {
             "Authorization": f"Bearer {self.admin_token}",
             "Accept": "application/json",
-            "User-Agent": "sbr-experiment-orchestrator/1.0",
+            "User-Agent": "regretlb-experiment-orchestrator/1.0",
         }
         data_bytes = None
         if payload is not None:

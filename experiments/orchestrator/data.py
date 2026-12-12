@@ -12,7 +12,10 @@ import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-logger = logging.getLogger("sbr.orchestrator.data")
+logger = logging.getLogger("regretlb.orchestrator.data")
+
+# Archived k6 streams use the original observation metric.
+REQUEST_OBSERVATION_METRICS = ("regretlb_request_observation", "sbr_request_observation")
 
 REQUESTS_CSV_COLUMNS: List[str] = [
     "request_index",
@@ -278,8 +281,9 @@ class DataCollector:
             target_metric = "http_req_duration"
             with open(raw_metrics_path, "r", encoding="utf-8", errors="replace") as check_f:
                 for check_line in check_f:
-                    if '"sbr_request_observation"' in check_line:
-                        target_metric = "sbr_request_observation"
+                    observation = next((name for name in REQUEST_OBSERVATION_METRICS if f'"{name}"' in check_line), None)
+                    if observation is not None:
+                        target_metric = observation
                         break
 
             with open(requests_csv_path, "w", newline="", encoding="utf-8") as csv_f:

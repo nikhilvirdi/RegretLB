@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/config"
+	"github.com/nikhilvirdi/regretlb/internal/config"
 )
 
 func TestRegistryEmpty(t *testing.T) {

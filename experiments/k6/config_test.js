@@ -197,9 +197,9 @@ describe('k6 Workload Generator Validation Suite', () => {
   // 9. Consistent configuration across routing policies
   test('9. Routing policy tagging remains independent of workload generation', () => {
     const scenario = resolveScenario(catalog, 'scenario_2_heterogeneous');
-    const optRR = buildK6Options(scenario, { SBR_PROXY_POLICY: 'round-robin' });
-    const optP2C = buildK6Options(scenario, { SBR_PROXY_POLICY: 'p2c' });
-    const optUCB = buildK6Options(scenario, { SBR_PROXY_POLICY: 'ucb1' });
+    const optRR = buildK6Options(scenario, { REGRETLB_PROXY_POLICY: 'round-robin' });
+    const optP2C = buildK6Options(scenario, { REGRETLB_PROXY_POLICY: 'p2c' });
+    const optUCB = buildK6Options(scenario, { REGRETLB_PROXY_POLICY: 'ucb1' });
 
     assert.deepEqual(optRR, optP2C);
     assert.deepEqual(optP2C, optUCB);
@@ -210,12 +210,12 @@ describe('k6 Workload Generator Validation Suite', () => {
     assert.throws(() => constructTargetURL('ftp://invalid-scheme'), /must start with http:\/\/ or https:\/\//);
     assert.throws(() => calculateVUs(-10), /targetRPS must be a positive number/);
     assert.throws(
-      () => calculateVUs(100, { SBR_VUS_PREALLOCATED: '-5' }),
-      /Invalid SBR_VUS_PREALLOCATED/
+      () => calculateVUs(100, { REGRETLB_VUS_PREALLOCATED: '-5' }),
+      /Invalid REGRETLB_VUS_PREALLOCATED/
     );
     assert.throws(
-      () => calculateVUs(100, { SBR_VUS_PREALLOCATED: '200', SBR_VUS_MAX: '50' }),
-      /cannot exceed SBR_VUS_MAX/
+      () => calculateVUs(100, { REGRETLB_VUS_PREALLOCATED: '200', REGRETLB_VUS_MAX: '50' }),
+      /cannot exceed REGRETLB_VUS_MAX/
     );
   });
 
@@ -283,11 +283,11 @@ describe('k6 Workload Generator Validation Suite', () => {
     const mockData = {
       metrics: {
         http_reqs: { values: { count: 10, rate: 2.0 } },
-        sbr_successful_requests: { values: { count: 7 } },
-        sbr_overload_requests_503: { values: { count: 3 } },
-        sbr_backend_overload_503: { values: { count: 2 } },
-        sbr_proxy_overload_503: { values: { count: 1 } },
-        sbr_unknown_overload_503: { values: { count: 0 } },
+        regretlb_successful_requests: { values: { count: 7 } },
+        regretlb_overload_requests_503: { values: { count: 3 } },
+        regretlb_backend_overload_503: { values: { count: 2 } },
+        regretlb_proxy_overload_503: { values: { count: 1 } },
+        regretlb_unknown_overload_503: { values: { count: 0 } },
         dropped_iterations: { values: { count: 0 } },
       },
     };

@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/config"
-	"github.com/nikhilvirdi/self-balancing-router/internal/telemetry"
+	"github.com/nikhilvirdi/regretlb/internal/config"
+	"github.com/nikhilvirdi/regretlb/internal/telemetry"
 )
 
 func TestBanditTracePreservesSelectionAndFeedback(t *testing.T) {
@@ -349,7 +349,7 @@ func testProxyTelemetry(t *testing.T, name config.ProxyPolicy) {
 	events := telemetry.NewEvents(slog.New(slog.NewJSONHandler(&log, nil)), 1, "proxy")
 	defer events.Close()
 	metrics := newProxyMetrics(backends)
-	cfg, err := config.LoadProxy(func(key string) (string, bool) { return string(name), key == "SBR_PROXY_POLICY" })
+	cfg, err := config.LoadProxy(func(key string) (string, bool) { return string(name), key == "REGRETLB_PROXY_POLICY" })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,10 +394,10 @@ func testProxyTelemetry(t *testing.T, name config.ProxyPolicy) {
 	var scrape strings.Builder
 	metrics.render(&scrape, registry, tracker, events)
 	for _, want := range []string{
-		`sbr_proxy_requests_total{status="200"} 1`, `sbr_proxy_requests_total{status="503"} 2`,
-		`sbr_proxy_request_outcomes_total{outcome="unavailable"} 1`, `sbr_proxy_routed_requests_total{backend="backend-a"} 2`,
-		`sbr_proxy_backend_health{backend="backend-a",state="unhealthy"} 1`, `sbr_proxy_backend_in_flight{backend="backend-a"} 0`,
-		`sbr_proxy_request_duration_seconds_count 3`, `sbr_proxy_successful_request_duration_seconds_count 1`,
+		`regretlb_proxy_requests_total{status="200"} 1`, `regretlb_proxy_requests_total{status="503"} 2`,
+		`regretlb_proxy_request_outcomes_total{outcome="unavailable"} 1`, `regretlb_proxy_routed_requests_total{backend="backend-a"} 2`,
+		`regretlb_proxy_backend_health{backend="backend-a",state="unhealthy"} 1`, `regretlb_proxy_backend_in_flight{backend="backend-a"} 0`,
+		`regretlb_proxy_request_duration_seconds_count 3`, `regretlb_proxy_successful_request_duration_seconds_count 1`,
 	} {
 		if !strings.Contains(scrape.String(), want+"\n") {
 			t.Errorf("missing metric %s", want)
@@ -440,7 +440,7 @@ func TestProxyTelemetryConcurrentScrape(t *testing.T) {
 	wg.Wait()
 	var scrape strings.Builder
 	metrics.render(&scrape, registry, tracker, events)
-	for _, line := range []string{`sbr_proxy_requests_total{status="200"} 100`, `sbr_proxy_routed_requests_total{backend="a"} 100`, `sbr_proxy_backend_in_flight{backend="a"} 0`, `sbr_proxy_request_duration_seconds_count 100`} {
+	for _, line := range []string{`regretlb_proxy_requests_total{status="200"} 100`, `regretlb_proxy_routed_requests_total{backend="a"} 100`, `regretlb_proxy_backend_in_flight{backend="a"} 0`, `regretlb_proxy_request_duration_seconds_count 100`} {
 		if !strings.Contains(scrape.String(), line+"\n") {
 			t.Errorf("missing metric %s", line)
 		}

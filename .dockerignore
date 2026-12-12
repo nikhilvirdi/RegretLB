@@ -17,6 +17,8 @@ exploratory-pilot-datasets.zip
 **/coverage.out
 proxy
 backend
+regretlb-proxy
+regretlb-backend
 bin
 build
 dist

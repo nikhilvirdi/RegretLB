@@ -16,7 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/config"
+	"github.com/nikhilvirdi/regretlb/internal/config"
+	"github.com/nikhilvirdi/regretlb/internal/telemetry"
 )
 
 func TestProxyDialTimeout(t *testing.T) {
@@ -329,7 +330,7 @@ func TestProxyStreamsRequestAndTrailers(t *testing.T) {
 			t.Errorf("remaining upload = %d bytes, %v", len(body), err)
 			return
 		}
-		for _, name := range []string{"X-Forwarded-For", "Forwarded", "X-Hop", "Proxy-Connection", "Authorization", "X-Unannounced", "X-Sbr-Diagnostic-Id"} {
+		for _, name := range []string{"X-Forwarded-For", "Forwarded", "X-Hop", "Proxy-Connection", "Authorization", "X-Unannounced", telemetry.RequestHeader, legacyDiagnosticHeader} {
 			if _, exists := r.Trailer[name]; exists {
 				t.Errorf("upstream received unexpected trailer %s", name)
 			}
@@ -348,7 +349,8 @@ func TestProxyStreamsRequestAndTrailers(t *testing.T) {
 	req.Trailer = http.Header{
 		trailer: nil, "X-Forwarded-For": {"spoofed"}, "Forwarded": {"spoofed"},
 		"X-Hop": {"hop"}, "Proxy-Connection": {"close"}, "Authorization": {"invalid"},
-		"X-Sbr-Diagnostic-Id": {"untrusted"},
+		telemetry.RequestHeader: {"untrusted"},
+		legacyDiagnosticHeader:  {"untrusted"},
 	}
 	go func() {
 		_, err := io.WriteString(writer, "start\n")

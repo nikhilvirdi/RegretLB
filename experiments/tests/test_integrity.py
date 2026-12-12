@@ -35,11 +35,11 @@ class ResearchIntegrityTests(unittest.TestCase):
             runner.k6_runner.resolve_execution_method = Mock(return_value="local")
             with (patch("experiments.orchestrator.runner.get_git_commit", return_value="revision"),
                   patch("experiments.orchestrator.runner.source_tree_dirty", return_value=True),
-                  self.assertLogs("sbr.orchestrator", level="WARNING")):
+                  self.assertLogs("regretlb.orchestrator", level="WARNING")):
                 result = runner.run_trial(1)
             env = docker.call_args.kwargs["env"]
-            self.assertEqual(env["SBR_BACKEND_B_WORKERS"], "3")
-            self.assertEqual(env["SBR_BACKEND_B_QUEUE_CAPACITY"], "0")
+            self.assertEqual(env["REGRETLB_BACKEND_B_WORKERS"], "3")
+            self.assertEqual(env["REGRETLB_BACKEND_B_QUEUE_CAPACITY"], "0")
             launch.assert_not_called()
             self.assertFalse(result.valid)
             self.assertIn("Backend backend-b effective workers", result.failure_reason)
@@ -88,18 +88,18 @@ class ResearchIntegrityTests(unittest.TestCase):
 
         with TemporaryDirectory() as folder:
             root = Path(folder)
-            observation = {"type": "Point", "metric": "sbr_request_observation",
+            observation = {"type": "Point", "metric": "regretlb_request_observation",
                            "data": {"time": iso(start + .03), "value": 30, "tags": {"status": "502", "executor": "stage_0"}}}
             (root / "raw-metrics.json").write_text(json.dumps(observation) + "\n", encoding="utf-8")
             with (root / "requests.csv").open("w", encoding="utf-8", newline="") as stream:
                 csv.writer(stream).writerows([["status_code", "timestamp_iso", "duration_ms"], [502, iso(start + .03), 30]])
             (root / "observability-before-proxy.prom").write_text("", encoding="utf-8")
-            after = ['sbr_proxy_requests_total{status="502"} 1']
+            after = ['regretlb_proxy_requests_total{status="502"} 1']
             for backend in scenario["backends"]:
-                after.append(f'sbr_proxy_routed_requests_total{{backend="{backend}"}} {int(backend == "backend-a")}')
+                after.append(f'regretlb_proxy_routed_requests_total{{backend="{backend}"}} {int(backend == "backend-a")}')
                 (root / f"observability-after-{backend}.prom").write_text(
-                    'sbr_backend_rejections_total{reason="queue_full"} 0\n', encoding="utf-8")
-                (root / f"observability-before-{backend}.prom").write_text("sbr_backend_workers_capacity 4\n", encoding="utf-8")
+                    'regretlb_backend_rejections_total{reason="queue_full"} 0\n', encoding="utf-8")
+                (root / f"observability-before-{backend}.prom").write_text("regretlb_backend_workers_capacity 4\n", encoding="utf-8")
             (root / "observability-after-proxy.prom").write_text("\n".join(after), encoding="utf-8")
             observability = {"complete": True, "sample_every": 1, "dropped_events": 0, "snapshots": [None] * 12}
             summary = {"workload_integrity": {"total_requests": 1, "dropped_iterations": 0}}
@@ -123,7 +123,7 @@ class ResearchIntegrityTests(unittest.TestCase):
             command, _ = K6Runner(repo_root=root).build_command("test", 8080, "round-robin",
                 trial / "k6-summary.json", "", trial / "scenario.json", trial / "raw-metrics.json", method="docker")
             self.assertIn(f"{trial.resolve()}:/trial-0", command)
-            for argument in ("SBR_SCENARIO_FILE=/trial-0/scenario.json", "SBR_SUMMARY_OUTPUT=/trial-0/k6-summary.json",
+            for argument in ("REGRETLB_SCENARIO_FILE=/trial-0/scenario.json", "REGRETLB_SUMMARY_OUTPUT=/trial-0/k6-summary.json",
                              "json=/trial-0/raw-metrics.json"):
                 self.assertIn(argument, command)
 
@@ -164,7 +164,7 @@ class ResearchIntegrityTests(unittest.TestCase):
             runner.k6_runner.resolve_execution_method = Mock(return_value="local")
             runner.k6_runner.build_command = Mock(side_effect=OSError("k6 command unavailable"))
             docker.return_value.stop.side_effect = RuntimeError("Compose teardown error")
-            with self.assertLogs("sbr.orchestrator", level="WARNING"):
+            with self.assertLogs("regretlb.orchestrator", level="WARNING"):
                 results = runner.run_all()
             self.assertEqual(runner.k6_runner.build_command.call_args.kwargs["http_timeout"], "1.25s")
             self.assertEqual(len(results), 1)

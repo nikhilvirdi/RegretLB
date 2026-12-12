@@ -10,9 +10,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/config"
-	"github.com/nikhilvirdi/self-balancing-router/internal/logging"
-	"github.com/nikhilvirdi/self-balancing-router/internal/telemetry"
+	"github.com/nikhilvirdi/regretlb/internal/config"
+	"github.com/nikhilvirdi/regretlb/internal/logging"
+	"github.com/nikhilvirdi/regretlb/internal/telemetry"
 )
 
 func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {

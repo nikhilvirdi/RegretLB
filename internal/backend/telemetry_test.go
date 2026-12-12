@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/telemetry"
+	"github.com/nikhilvirdi/regretlb/internal/telemetry"
 )
 
 type eventWriter chan telemetry.Event
@@ -63,7 +63,7 @@ func TestPoolTelemetry(t *testing.T) {
 	assertEvent("queue_rejected", "not_accepting", 4, 1, 1)
 	var scrape strings.Builder
 	pool.renderMetrics(&scrape)
-	for _, want := range []string{"sbr_backend_workers_active 1", "sbr_backend_queue_occupancy 1", `sbr_backend_rejections_total{reason="queue_full"} 1`, `sbr_backend_rejections_total{reason="not_accepting"} 1`} {
+	for _, want := range []string{"regretlb_backend_workers_active 1", "regretlb_backend_queue_occupancy 1", `regretlb_backend_rejections_total{reason="queue_full"} 1`, `regretlb_backend_rejections_total{reason="not_accepting"} 1`} {
 		if !strings.Contains(scrape.String(), want+"\n") {
 			t.Errorf("missing metric %s", want)
 		}

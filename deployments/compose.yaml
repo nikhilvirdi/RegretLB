@@ -1,45 +1,45 @@
-name: self-balancing-router
+name: regretlb
 
 services:
-  proxy:
-    image: self-balancing-router/proxy
+  regretlb-proxy:
+    image: regretlb/proxy
     build:
       context: ..
       dockerfile: deployments/Dockerfile.proxy
     environment:
-      SBR_PROXY_BACKENDS: "backend-a=http://backend-a:8080,backend-b=http://backend-b:8080,backend-c=http://backend-c:8080,backend-d=http://backend-d:8080,backend-e=http://backend-e:8080"
+      REGRETLB_PROXY_BACKENDS: "backend-a=http://regretlb-backend-a:8080,backend-b=http://regretlb-backend-b:8080,backend-c=http://regretlb-backend-c:8080,backend-d=http://regretlb-backend-d:8080,backend-e=http://regretlb-backend-e:8080"
     read_only: true
     ports:
-      - "127.0.0.1:${SBR_PROXY_PORT:-8080}:8080"
+      - "127.0.0.1:${REGRETLB_PROXY_PORT:-8080}:8080"
     stop_grace_period: 20s
     networks:
       - default
       - ingress
 
-  backend-a: &backend
-    image: self-balancing-router/backend
+  regretlb-backend-a: &backend
+    image: regretlb/backend
     build:
       context: ..
       dockerfile: deployments/Dockerfile.backend
     read_only: true
     environment:
-      SBR_BACKEND_ID: backend-a
-  backend-b:
+      REGRETLB_BACKEND_ID: backend-a
+  regretlb-backend-b:
     <<: *backend
     environment:
-      SBR_BACKEND_ID: backend-b
-  backend-c:
+      REGRETLB_BACKEND_ID: backend-b
+  regretlb-backend-c:
     <<: *backend
     environment:
-      SBR_BACKEND_ID: backend-c
-  backend-d:
+      REGRETLB_BACKEND_ID: backend-c
+  regretlb-backend-d:
     <<: *backend
     environment:
-      SBR_BACKEND_ID: backend-d
-  backend-e:
+      REGRETLB_BACKEND_ID: backend-d
+  regretlb-backend-e:
     <<: *backend
     environment:
-      SBR_BACKEND_ID: backend-e
+      REGRETLB_BACKEND_ID: backend-e
 
 networks:
   default:

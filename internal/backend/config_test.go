@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/config"
+	"github.com/nikhilvirdi/regretlb/internal/config"
 )
 
 func TestLoadConfigDefaults(t *testing.T) {
@@ -34,19 +34,19 @@ func TestLoadConfigDefaults(t *testing.T) {
 
 func TestLoadConfigOverrides(t *testing.T) {
 	env := map[string]string{
-		"SBR_BACKEND_ID":                "backend-a",
-		"SBR_BACKEND_LISTEN_ADDR":       "[::1]:0",
-		"SBR_BACKEND_SHUTDOWN_TIMEOUT":  "250ms",
-		"SBR_BACKEND_WORKERS":           "8",
-		"SBR_BACKEND_QUEUE_CAPACITY":    "64",
-		"SBR_BACKEND_PROCESSING_DELAY":  "40ms",
-		"SBR_BACKEND_PROCESSING_JITTER": "20ms",
-		"SBR_BACKEND_DELAY_SEED":        "42",
-		"SBR_BACKEND_ADMIN_ENABLED":     "true",
-		"SBR_BACKEND_ADMIN_LISTEN_ADDR": "127.0.0.1:9095",
-		"SBR_BACKEND_ADMIN_TOKEN":       "this-is-a-valid-admin-token-1234",
-		"SBR_LOG_LEVEL":                 "debug",
-		"SBR_LOG_FORMAT":                "text",
+		"REGRETLB_BACKEND_ID":                "backend-a",
+		"REGRETLB_BACKEND_LISTEN_ADDR":       "[::1]:0",
+		"REGRETLB_BACKEND_SHUTDOWN_TIMEOUT":  "250ms",
+		"REGRETLB_BACKEND_WORKERS":           "8",
+		"REGRETLB_BACKEND_QUEUE_CAPACITY":    "64",
+		"REGRETLB_BACKEND_PROCESSING_DELAY":  "40ms",
+		"REGRETLB_BACKEND_PROCESSING_JITTER": "20ms",
+		"REGRETLB_BACKEND_DELAY_SEED":        "42",
+		"REGRETLB_BACKEND_ADMIN_ENABLED":     "true",
+		"REGRETLB_BACKEND_ADMIN_LISTEN_ADDR": "127.0.0.1:9095",
+		"REGRETLB_BACKEND_ADMIN_TOKEN":       "this-is-a-valid-admin-token-1234",
+		"REGRETLB_LOG_LEVEL":                 "debug",
+		"REGRETLB_LOG_FORMAT":                "text",
 	}
 
 	want := Config{
@@ -75,7 +75,7 @@ func TestLoadConfigOverrides(t *testing.T) {
 
 func TestLoadConfigZeroQueueCapacity(t *testing.T) {
 	got, err := LoadConfig(func(key string) (string, bool) {
-		if key == "SBR_BACKEND_QUEUE_CAPACITY" {
+		if key == "REGRETLB_BACKEND_QUEUE_CAPACITY" {
 			return "0", true
 		}
 		return "", false
@@ -93,56 +93,56 @@ func TestLoadConfigInvalid(t *testing.T) {
 		key   string
 		value string
 	}{
-		{"SBR_BACKEND_ID", ""},
-		{"SBR_BACKEND_ID", "Backend"},
-		{"SBR_BACKEND_ID", "1backend"},
-		{"SBR_BACKEND_ID", "backend_a"},
-		{"SBR_BACKEND_ID", strings.Repeat("a", 64)},
-		{"SBR_BACKEND_ID", "-backend"},
-		{"SBR_BACKEND_ID", "backend "},
-		{"SBR_BACKEND_LISTEN_ADDR", ""},
-		{"SBR_BACKEND_LISTEN_ADDR", "localhost"},
-		{"SBR_BACKEND_LISTEN_ADDR", "::1:8080"},
-		{"SBR_BACKEND_LISTEN_ADDR", "bad host:80"},
-		{"SBR_BACKEND_LISTEN_ADDR", "localhost:"},
-		{"SBR_BACKEND_LISTEN_ADDR", ":http"},
-		{"SBR_BACKEND_LISTEN_ADDR", ":-1"},
-		{"SBR_BACKEND_LISTEN_ADDR", ":65536"},
-		{"SBR_BACKEND_SHUTDOWN_TIMEOUT", ""},
-		{"SBR_BACKEND_SHUTDOWN_TIMEOUT", "15"},
-		{"SBR_BACKEND_SHUTDOWN_TIMEOUT", "0s"},
-		{"SBR_BACKEND_SHUTDOWN_TIMEOUT", "-1s"},
-		{"SBR_BACKEND_WORKERS", ""},
-		{"SBR_BACKEND_WORKERS", "0"},
-		{"SBR_BACKEND_WORKERS", "-1"},
-		{"SBR_BACKEND_WORKERS", "1025"},
-		{"SBR_BACKEND_WORKERS", "four"},
-		{"SBR_BACKEND_WORKERS", " 4 "},
-		{"SBR_BACKEND_QUEUE_CAPACITY", ""},
-		{"SBR_BACKEND_QUEUE_CAPACITY", "-1"},
-		{"SBR_BACKEND_QUEUE_CAPACITY", "65537"},
-		{"SBR_BACKEND_QUEUE_CAPACITY", "thirty-two"},
-		{"SBR_BACKEND_QUEUE_CAPACITY", " 0 "},
-		{"SBR_LOG_LEVEL", "trace"},
-		{"SBR_LOG_FORMAT", "xml"},
-		{"SBR_BACKEND_PROCESSING_DELAY", ""},
-		{"SBR_BACKEND_PROCESSING_DELAY", "-1ms"},
-		{"SBR_BACKEND_PROCESSING_DELAY", "5m1s"},
-		{"SBR_BACKEND_PROCESSING_DELAY", "invalid"},
-		{"SBR_BACKEND_PROCESSING_JITTER", ""},
-		{"SBR_BACKEND_PROCESSING_JITTER", "-1ms"},
-		{"SBR_BACKEND_PROCESSING_JITTER", "5m1s"},
-		{"SBR_BACKEND_PROCESSING_JITTER", "invalid"},
-		{"SBR_BACKEND_DELAY_SEED", ""},
-		{"SBR_BACKEND_DELAY_SEED", "invalid"},
-		{"SBR_BACKEND_DELAY_SEED", "1.5"},
-		{"SBR_BACKEND_ADMIN_ENABLED", "invalid"},
-		{"SBR_BACKEND_ADMIN_LISTEN_ADDR", ""},
-		{"SBR_BACKEND_ADMIN_LISTEN_ADDR", "localhost"},
-		{"SBR_BACKEND_ADMIN_LISTEN_ADDR", "::1:9090"},
-		{"SBR_BACKEND_ADMIN_LISTEN_ADDR", "bad host:9090"},
-		{"SBR_BACKEND_ADMIN_LISTEN_ADDR", ":-1"},
-		{"SBR_BACKEND_ADMIN_LISTEN_ADDR", ":65536"},
+		{"REGRETLB_BACKEND_ID", ""},
+		{"REGRETLB_BACKEND_ID", "Backend"},
+		{"REGRETLB_BACKEND_ID", "1backend"},
+		{"REGRETLB_BACKEND_ID", "backend_a"},
+		{"REGRETLB_BACKEND_ID", strings.Repeat("a", 64)},
+		{"REGRETLB_BACKEND_ID", "-backend"},
+		{"REGRETLB_BACKEND_ID", "backend "},
+		{"REGRETLB_BACKEND_LISTEN_ADDR", ""},
+		{"REGRETLB_BACKEND_LISTEN_ADDR", "localhost"},
+		{"REGRETLB_BACKEND_LISTEN_ADDR", "::1:8080"},
+		{"REGRETLB_BACKEND_LISTEN_ADDR", "bad host:80"},
+		{"REGRETLB_BACKEND_LISTEN_ADDR", "localhost:"},
+		{"REGRETLB_BACKEND_LISTEN_ADDR", ":http"},
+		{"REGRETLB_BACKEND_LISTEN_ADDR", ":-1"},
+		{"REGRETLB_BACKEND_LISTEN_ADDR", ":65536"},
+		{"REGRETLB_BACKEND_SHUTDOWN_TIMEOUT", ""},
+		{"REGRETLB_BACKEND_SHUTDOWN_TIMEOUT", "15"},
+		{"REGRETLB_BACKEND_SHUTDOWN_TIMEOUT", "0s"},
+		{"REGRETLB_BACKEND_SHUTDOWN_TIMEOUT", "-1s"},
+		{"REGRETLB_BACKEND_WORKERS", ""},
+		{"REGRETLB_BACKEND_WORKERS", "0"},
+		{"REGRETLB_BACKEND_WORKERS", "-1"},
+		{"REGRETLB_BACKEND_WORKERS", "1025"},
+		{"REGRETLB_BACKEND_WORKERS", "four"},
+		{"REGRETLB_BACKEND_WORKERS", " 4 "},
+		{"REGRETLB_BACKEND_QUEUE_CAPACITY", ""},
+		{"REGRETLB_BACKEND_QUEUE_CAPACITY", "-1"},
+		{"REGRETLB_BACKEND_QUEUE_CAPACITY", "65537"},
+		{"REGRETLB_BACKEND_QUEUE_CAPACITY", "thirty-two"},
+		{"REGRETLB_BACKEND_QUEUE_CAPACITY", " 0 "},
+		{"REGRETLB_LOG_LEVEL", "trace"},
+		{"REGRETLB_LOG_FORMAT", "xml"},
+		{"REGRETLB_BACKEND_PROCESSING_DELAY", ""},
+		{"REGRETLB_BACKEND_PROCESSING_DELAY", "-1ms"},
+		{"REGRETLB_BACKEND_PROCESSING_DELAY", "5m1s"},
+		{"REGRETLB_BACKEND_PROCESSING_DELAY", "invalid"},
+		{"REGRETLB_BACKEND_PROCESSING_JITTER", ""},
+		{"REGRETLB_BACKEND_PROCESSING_JITTER", "-1ms"},
+		{"REGRETLB_BACKEND_PROCESSING_JITTER", "5m1s"},
+		{"REGRETLB_BACKEND_PROCESSING_JITTER", "invalid"},
+		{"REGRETLB_BACKEND_DELAY_SEED", ""},
+		{"REGRETLB_BACKEND_DELAY_SEED", "invalid"},
+		{"REGRETLB_BACKEND_DELAY_SEED", "1.5"},
+		{"REGRETLB_BACKEND_ADMIN_ENABLED", "invalid"},
+		{"REGRETLB_BACKEND_ADMIN_LISTEN_ADDR", ""},
+		{"REGRETLB_BACKEND_ADMIN_LISTEN_ADDR", "localhost"},
+		{"REGRETLB_BACKEND_ADMIN_LISTEN_ADDR", "::1:9090"},
+		{"REGRETLB_BACKEND_ADMIN_LISTEN_ADDR", "bad host:9090"},
+		{"REGRETLB_BACKEND_ADMIN_LISTEN_ADDR", ":-1"},
+		{"REGRETLB_BACKEND_ADMIN_LISTEN_ADDR", ":65536"},
 	}
 
 	for _, tt := range tests {
@@ -168,8 +168,8 @@ func TestLoadConfigDelayVariations(t *testing.T) {
 		{
 			name: "zero delay nonzero jitter",
 			env: map[string]string{
-				"SBR_BACKEND_PROCESSING_DELAY":  "0s",
-				"SBR_BACKEND_PROCESSING_JITTER": "50ms",
+				"REGRETLB_BACKEND_PROCESSING_DELAY":  "0s",
+				"REGRETLB_BACKEND_PROCESSING_JITTER": "50ms",
 			},
 			wantDelay:  0,
 			wantJitter: 50 * time.Millisecond,
@@ -178,8 +178,8 @@ func TestLoadConfigDelayVariations(t *testing.T) {
 		{
 			name: "nonzero delay zero jitter",
 			env: map[string]string{
-				"SBR_BACKEND_PROCESSING_DELAY":  "100ms",
-				"SBR_BACKEND_PROCESSING_JITTER": "0s",
+				"REGRETLB_BACKEND_PROCESSING_DELAY":  "100ms",
+				"REGRETLB_BACKEND_PROCESSING_JITTER": "0s",
 			},
 			wantDelay:  100 * time.Millisecond,
 			wantJitter: 0,
@@ -188,8 +188,8 @@ func TestLoadConfigDelayVariations(t *testing.T) {
 		{
 			name: "max individual durations",
 			env: map[string]string{
-				"SBR_BACKEND_PROCESSING_DELAY":  "5m",
-				"SBR_BACKEND_PROCESSING_JITTER": "5m",
+				"REGRETLB_BACKEND_PROCESSING_DELAY":  "5m",
+				"REGRETLB_BACKEND_PROCESSING_JITTER": "5m",
 			},
 			wantDelay:  5 * time.Minute,
 			wantJitter: 5 * time.Minute,
@@ -198,7 +198,7 @@ func TestLoadConfigDelayVariations(t *testing.T) {
 		{
 			name: "seed variations",
 			env: map[string]string{
-				"SBR_BACKEND_DELAY_SEED": "0",
+				"REGRETLB_BACKEND_DELAY_SEED": "0",
 			},
 			wantDelay:  0,
 			wantJitter: 0,
@@ -207,7 +207,7 @@ func TestLoadConfigDelayVariations(t *testing.T) {
 		{
 			name: "negative seed",
 			env: map[string]string{
-				"SBR_BACKEND_DELAY_SEED": "-42",
+				"REGRETLB_BACKEND_DELAY_SEED": "-42",
 			},
 			wantDelay:  0,
 			wantJitter: 0,
@@ -240,35 +240,35 @@ func TestLoadConfigDelayVariations(t *testing.T) {
 func TestLoadConfigAdminValidation(t *testing.T) {
 	// 1. Admin enabled without token should fail
 	_, err := LoadConfig(func(key string) (string, bool) {
-		if key == "SBR_BACKEND_ADMIN_ENABLED" {
+		if key == "REGRETLB_BACKEND_ADMIN_ENABLED" {
 			return "true", true
 		}
 		return "", false
 	})
-	if err == nil || !strings.Contains(err.Error(), "SBR_BACKEND_ADMIN_TOKEN") {
-		t.Fatalf("LoadConfig() with enabled admin and no token error = %v, want error naming SBR_BACKEND_ADMIN_TOKEN", err)
+	if err == nil || !strings.Contains(err.Error(), "REGRETLB_BACKEND_ADMIN_TOKEN") {
+		t.Fatalf("LoadConfig() with enabled admin and no token error = %v, want error naming REGRETLB_BACKEND_ADMIN_TOKEN", err)
 	}
 
 	// 2. Admin enabled with short token (< 16 chars) should fail
 	_, err = LoadConfig(func(key string) (string, bool) {
 		switch key {
-		case "SBR_BACKEND_ADMIN_ENABLED":
+		case "REGRETLB_BACKEND_ADMIN_ENABLED":
 			return "true", true
-		case "SBR_BACKEND_ADMIN_TOKEN":
+		case "REGRETLB_BACKEND_ADMIN_TOKEN":
 			return "short-token-15c", true
 		}
 		return "", false
 	})
-	if err == nil || !strings.Contains(err.Error(), "SBR_BACKEND_ADMIN_TOKEN") {
-		t.Fatalf("LoadConfig() with enabled admin and short token error = %v, want error naming SBR_BACKEND_ADMIN_TOKEN", err)
+	if err == nil || !strings.Contains(err.Error(), "REGRETLB_BACKEND_ADMIN_TOKEN") {
+		t.Fatalf("LoadConfig() with enabled admin and short token error = %v, want error naming REGRETLB_BACKEND_ADMIN_TOKEN", err)
 	}
 
 	// 3. Admin enabled with valid token (>= 16 chars) should succeed
 	cfg, err := LoadConfig(func(key string) (string, bool) {
 		switch key {
-		case "SBR_BACKEND_ADMIN_ENABLED":
+		case "REGRETLB_BACKEND_ADMIN_ENABLED":
 			return "true", true
-		case "SBR_BACKEND_ADMIN_TOKEN":
+		case "REGRETLB_BACKEND_ADMIN_TOKEN":
 			return "valid-token-16chars!", true
 		}
 		return "", false
@@ -283,7 +283,7 @@ func TestLoadConfigAdminValidation(t *testing.T) {
 
 func TestLoadConfigIgnoresProxySettings(t *testing.T) {
 	cfg, err := LoadConfig(func(key string) (string, bool) {
-		return "invalid", strings.HasPrefix(key, "SBR_PROXY_")
+		return "invalid", strings.HasPrefix(key, "REGRETLB_PROXY_")
 	})
 	want := Config{
 		Config:           config.Config{LogLevel: slog.LevelInfo, LogFormat: config.LogJSON},

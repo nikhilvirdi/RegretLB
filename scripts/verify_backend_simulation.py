@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Integration verification script for self-balancing-router five-backend simulation.
+Integration verification script for RegretLB five-backend simulation.
 Validates proxy readiness, five-backend distribution, heterogeneous profiles,
 administrative authentication, runtime degradation, recovery, and listener isolation.
 """
@@ -275,20 +275,20 @@ def run_checks(proxy_url, admin_token, admin_ports, timeout):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Verify self-balancing-router simulation environment")
+    parser = argparse.ArgumentParser(description="Verify RegretLB simulation environment")
     parser.add_argument(
         "--proxy-url",
-        default=os.environ.get("SBR_PROXY_URL", "http://127.0.0.1:18080"),
-        help="URL of the HTTP reverse proxy (default: http://127.0.0.1:18080 or SBR_PROXY_URL)",
+        default=os.environ.get("REGRETLB_PROXY_URL", "http://127.0.0.1:18080"),
+        help="URL of the HTTP reverse proxy (default: http://127.0.0.1:18080 or REGRETLB_PROXY_URL)",
     )
     parser.add_argument(
         "--admin-token",
-        default=os.environ.get("SBR_BACKEND_ADMIN_TOKEN", "test-admin-secret-token-123456"),
-        help="Administrative Bearer token (default: SBR_BACKEND_ADMIN_TOKEN)",
+        default=os.environ.get("REGRETLB_BACKEND_ADMIN_TOKEN", "test-admin-secret-token-123456"),
+        help="Administrative Bearer token (default: REGRETLB_BACKEND_ADMIN_TOKEN)",
     )
     parser.add_argument(
         "--admin-ports",
-        default=os.environ.get("SBR_ADMIN_PORTS", "19091,19092,19093,19094,19095"),
+        default=os.environ.get("REGRETLB_ADMIN_PORTS", "19091,19092,19093,19094,19095"),
         help="Comma-separated backend admin ports on host (default: 19091,19092,19093,19094,19095)",
     )
     parser.add_argument(

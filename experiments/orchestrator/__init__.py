@@ -1,6 +1,6 @@
 """
 Package experiments.orchestrator provides automated, reproducible benchmarking orchestration
-for self-balancing-router across Docker deployments, k6 workload generation, and runtime administrative events.
+for RegretLB across Docker deployments, k6 workload generation, and runtime administrative events.
 """
 
 from .config import ExperimentConfig, ValidationError, load_scenario, validate_scenario

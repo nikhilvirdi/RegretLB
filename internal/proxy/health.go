@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/config"
+	"github.com/nikhilvirdi/regretlb/internal/config"
 )
 
 func startHealthChecks(parent context.Context, registry *Registry, cfg config.HealthCheckConfig, logger *slog.Logger) func() {

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/telemetry"
+	"github.com/nikhilvirdi/regretlb/internal/telemetry"
 )
 
 func newTransport(dialTimeout, responseHeaderTimeout time.Duration) *http.Transport {
@@ -29,6 +29,9 @@ func newTransport(dialTimeout, responseHeaderTimeout time.Duration) *http.Transp
 	return transport
 }
 
+// Keep rejecting the old diagnostic header when forwarding to a backend from before the rename.
+const legacyDiagnosticHeader = "X-Sbr-Diagnostic-Id"
+
 func newUpstreams(backends []Backend, transport *http.Transport, logger *slog.Logger) (map[string]*httputil.ReverseProxy, error) {
 	upstreams := make(map[string]*httputil.ReverseProxy, len(backends))
 	for _, backend := range backends {
@@ -43,6 +46,7 @@ func newUpstreams(backends []Backend, transport *http.Transport, logger *slog.Lo
 			Rewrite: func(req *httputil.ProxyRequest) {
 				req.SetURL(target)
 				req.Out.Header.Del(telemetry.RequestHeader)
+				req.Out.Header.Del(legacyDiagnosticHeader)
 				if id, ok := req.In.Context().Value(diagnosticKey{}).(string); ok {
 					req.Out.Header.Set(telemetry.RequestHeader, id)
 				}
@@ -116,7 +120,7 @@ func allowedRequestTrailer(name string, connection []string) bool {
 	case "Forwarded", "Authorization", "Cache-Control", "Connection", "Content-Encoding",
 		"Content-Length", "Content-Range", "Content-Type", "Expect", "Host", "Keep-Alive",
 		"Max-Forwards", "Pragma", "Proxy-Authenticate", "Proxy-Authorization", "Proxy-Connection",
-		"Range", "Te", "Trailer", "Transfer-Encoding", "Upgrade", "Www-Authenticate", telemetry.RequestHeader:
+		"Range", "Te", "Trailer", "Transfer-Encoding", "Upgrade", "Www-Authenticate", telemetry.RequestHeader, legacyDiagnosticHeader:
 		return false
 	}
 	for _, value := range connection {

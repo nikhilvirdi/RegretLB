@@ -6,7 +6,7 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/telemetry"
+	"github.com/nikhilvirdi/regretlb/internal/telemetry"
 )
 
 var (

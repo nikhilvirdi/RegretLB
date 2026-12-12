@@ -1,17 +1,17 @@
 /**
- * Scenario-driven HTTP workload generator for self-balancing-router.
+ * Scenario-driven HTTP workload generator for RegretLB.
  * Consumes standardized benchmark scenario catalog definitions without hardcoding
  * arrival rates, stage durations, or backend configurations.
  *
  * Environment variables:
- *   SBR_SCENARIO         - Scenario identifier, filename, or index (default: "scenario_1_homogeneous").
- *   SBR_PROXY_URL        - Reverse proxy base URL (default: "http://127.0.0.1:8080").
- *   SBR_REQUEST_PATH     - Application request path (default: "/api/workload").
- *   SBR_PROXY_POLICY     - Optional routing policy tag for metrics (e.g. "round-robin", "p2c").
- *   SBR_HTTP_TIMEOUT     - HTTP request timeout (default: "10s").
- *   SBR_VUS_PREALLOCATED - Explicit override for preallocated virtual users.
- *   SBR_VUS_MAX          - Explicit override for maximum virtual users.
- *   SBR_SUMMARY_OUTPUT   - Filepath for machine-readable JSON summary export.
+ *   REGRETLB_SCENARIO         - Scenario identifier, filename, or index (default: "scenario_1_homogeneous").
+ *   REGRETLB_PROXY_URL        - Reverse proxy base URL (default: "http://127.0.0.1:8080").
+ *   REGRETLB_REQUEST_PATH     - Application request path (default: "/api/workload").
+ *   REGRETLB_PROXY_POLICY     - Optional routing policy tag for metrics (e.g. "round-robin", "p2c").
+ *   REGRETLB_HTTP_TIMEOUT     - HTTP request timeout (default: "10s").
+ *   REGRETLB_VUS_PREALLOCATED - Explicit override for preallocated virtual users.
+ *   REGRETLB_VUS_MAX          - Explicit override for maximum virtual users.
+ *   REGRETLB_SUMMARY_OUTPUT   - Filepath for machine-readable JSON summary export.
  */
 
 import http from 'k6/http';
@@ -29,43 +29,43 @@ import {
 } from './config.js';
 
 let selectedScenario;
-if (__ENV.SBR_SCENARIO_FILE) {
-  const fileContent = open(__ENV.SBR_SCENARIO_FILE).replace(/^\uFEFF/, '');
+if (__ENV.REGRETLB_SCENARIO_FILE) {
+  const fileContent = open(__ENV.REGRETLB_SCENARIO_FILE).replace(/^\uFEFF/, '');
   const parsed = JSON.parse(fileContent);
   if (parsed.scenarios && Array.isArray(parsed.scenarios)) {
-    selectedScenario = resolveScenario(parsed, __ENV.SBR_SCENARIO);
+    selectedScenario = resolveScenario(parsed, __ENV.REGRETLB_SCENARIO);
   } else {
     selectedScenario = parsed;
   }
 } else {
   const rawCatalog = open('../scenarios.json').replace(/^\uFEFF/, '');
   const catalog = JSON.parse(rawCatalog);
-  selectedScenario = resolveScenario(catalog, __ENV.SBR_SCENARIO);
+  selectedScenario = resolveScenario(catalog, __ENV.REGRETLB_SCENARIO);
 }
 export const options = buildK6Options(selectedScenario, __ENV);
 
-const targetURL = constructTargetURL(__ENV.SBR_PROXY_URL, __ENV.SBR_REQUEST_PATH);
-const httpTimeout = __ENV.SBR_HTTP_TIMEOUT || '10s';
+const targetURL = constructTargetURL(__ENV.REGRETLB_PROXY_URL, __ENV.REGRETLB_REQUEST_PATH);
+const httpTimeout = __ENV.REGRETLB_HTTP_TIMEOUT || '10s';
 
 // Track backend, proxy, and unattributed overload separately.
-const successfulRequests = new Counter('sbr_successful_requests');
-const overloadRequests503 = new Counter('sbr_overload_requests_503');
-const backendOverload503 = new Counter('sbr_backend_overload_503');
-const proxyOverload503 = new Counter('sbr_proxy_overload_503');
-const unknownOverload503 = new Counter('sbr_unknown_overload_503');
-const otherHttpErrors = new Counter('sbr_other_http_errors');
-const transportErrors = new Counter('sbr_transport_errors');
+const successfulRequests = new Counter('regretlb_successful_requests');
+const overloadRequests503 = new Counter('regretlb_overload_requests_503');
+const backendOverload503 = new Counter('regretlb_backend_overload_503');
+const proxyOverload503 = new Counter('regretlb_proxy_overload_503');
+const unknownOverload503 = new Counter('regretlb_unknown_overload_503');
+const otherHttpErrors = new Counter('regretlb_other_http_errors');
+const transportErrors = new Counter('regretlb_transport_errors');
 
-const successRate = new Rate('sbr_success_rate');
-const overloadRate503 = new Rate('sbr_overload_rate_503');
+const successRate = new Rate('regretlb_success_rate');
+const overloadRate503 = new Rate('regretlb_overload_rate_503');
 
 // Isolated latency trends: prevents fast 503 drops from lowering average latency
-const successfulReqDuration = new Trend('sbr_successful_duration', true);
-const measurementDuration = new Trend('sbr_measurement_duration', true);
-const measurementSuccessfulDuration = new Trend('sbr_measurement_successful_duration', true);
+const successfulReqDuration = new Trend('regretlb_successful_duration', true);
+const measurementDuration = new Trend('regretlb_measurement_duration', true);
+const measurementSuccessfulDuration = new Trend('regretlb_measurement_successful_duration', true);
 
 // Request-level observation trend for structured data export
-const requestObservation = new Trend('sbr_request_observation', true);
+const requestObservation = new Trend('regretlb_request_observation', true);
 
 let syncSignalSent = false;
 
@@ -78,11 +78,11 @@ export default function () {
     if (exec.scenario.iterationInTest === 0 &&
         (exec.scenario.name === 'stage_0' || exec.scenario.name === 'ramping_workload')) {
       const syncPayload = {
-        event: 'sbr_workload_started',
+        event: 'regretlb_workload_started',
         timestamp_ms: Date.now(),
         iteration: 0,
       };
-      console.log(`[SBR_WORKLOAD_START] ${JSON.stringify(syncPayload)}`);
+      console.log(`[REGRETLB_WORKLOAD_START] ${JSON.stringify(syncPayload)}`);
     }
   }
 
@@ -92,7 +92,7 @@ export default function () {
   const tags = {
     scenario: selectedScenario.id,
     phase: phase,
-    policy: __ENV.SBR_PROXY_POLICY || 'unspecified',
+    policy: __ENV.REGRETLB_PROXY_POLICY || 'unspecified',
   };
 
   const params = {
@@ -119,7 +119,7 @@ export default function () {
     overload_origin: overloadOrigin,
     scenario: selectedScenario.id,
     phase: phase,
-    policy: __ENV.SBR_PROXY_POLICY || 'unspecified',
+    policy: __ENV.REGRETLB_PROXY_POLICY || 'unspecified',
     error: res.error || '',
   });
 
@@ -167,13 +167,13 @@ export default function () {
  */
 export function handleSummary(data) {
   const report = formatSummaryReport(data, selectedScenario, {
-    policy: __ENV.SBR_PROXY_POLICY,
+    policy: __ENV.REGRETLB_PROXY_POLICY,
     proxy_url: targetURL,
   });
 
   const dropped = report.workload_integrity.dropped_iterations;
   let textOut = '\n' + '='.repeat(70) + '\n';
-  textOut += `  SELF-BALANCING-ROUTER BENCHMARK WORKLOAD REPORT\n`;
+  textOut += `  RegretLB BENCHMARK WORKLOAD REPORT\n`;
   textOut += '='.repeat(70) + '\n';
   textOut += `  Scenario:    ${selectedScenario.id} (${selectedScenario.name})\n`;
   textOut += `  Duration:    ${selectedScenario.duration_seconds}s (Warmup: ${selectedScenario.timeline.warmup_seconds}s, Meas: ${selectedScenario.timeline.measurement_seconds}s, Cool: ${selectedScenario.timeline.cooldown_seconds}s)\n`;
@@ -190,7 +190,7 @@ export function handleSummary(data) {
 
   if (dropped > 0) {
     textOut += '\n  [WARNING] Dropped iterations detected! The generator experienced VU starvation.\n';
-    textOut += '            Increase SBR_VUS_MAX or SBR_VUS_PREALLOCATED to sustain offered load.\n';
+    textOut += '            Increase REGRETLB_VUS_MAX or REGRETLB_VUS_PREALLOCATED to sustain offered load.\n';
   }
 
   if (report.latency_ms.successful_only) {
@@ -213,8 +213,8 @@ export function handleSummary(data) {
     stdout: textOut,
   };
 
-  if (__ENV.SBR_SUMMARY_OUTPUT) {
-    outputs[__ENV.SBR_SUMMARY_OUTPUT] = JSON.stringify(report, null, 2);
+  if (__ENV.REGRETLB_SUMMARY_OUTPUT) {
+    outputs[__ENV.REGRETLB_SUMMARY_OUTPUT] = JSON.stringify(report, null, 2);
   }
 
   return outputs;

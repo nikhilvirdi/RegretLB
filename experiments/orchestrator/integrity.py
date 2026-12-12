@@ -6,7 +6,7 @@ import gzip
 import json
 import math
 
-from .data import parse_iso_to_epoch
+from .data import REQUEST_OBSERVATION_METRICS, parse_iso_to_epoch
 
 EVENT_CLOCK_TOLERANCE_S = 0.010
 ADMIN_EVENT_TOLERANCE_S = 0.100
@@ -81,7 +81,7 @@ def _verify_evidence(run_dir, scenario, start, timeout, summary):
                 count = sample["value"]
                 if type(count) not in (int, float) or count != 0:
                     drops = 1
-            if row["metric"] != "sbr_request_observation":
+            if row["metric"] not in REQUEST_OBSERVATION_METRICS:
                 continue
             timestamp = parse_iso_to_epoch(sample["time"])
             value = sample["value"]

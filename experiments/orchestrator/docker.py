@@ -11,7 +11,11 @@ from typing import Dict, List, Optional
 import urllib.error
 import urllib.request
 
-logger = logging.getLogger("sbr.orchestrator.docker")
+logger = logging.getLogger("regretlb.orchestrator.docker")
+
+
+def compose_service_name(component: str) -> str:
+    return f"regretlb-{component}"
 
 
 class DockerLifecycle:
@@ -130,7 +134,7 @@ class DockerLifecycle:
 
             # 1. Check proxy readiness
             try:
-                req = urllib.request.Request(proxy_url, headers={"User-Agent": "sbr-health-poll/1.0"})
+                req = urllib.request.Request(proxy_url, headers={"User-Agent": "regretlb-health-poll/1.0"})
                 with urllib.request.urlopen(req, timeout=1.0) as resp:
                     if resp.status != 200:
                         unready_targets["proxy"] = f"status={resp.status}"
@@ -140,7 +144,7 @@ class DockerLifecycle:
             # 2. Check each backend admin endpoint
             admin_headers = {
                 "Authorization": f"Bearer {admin_token}",
-                "User-Agent": "sbr-health-poll/1.0",
+                "User-Agent": "regretlb-health-poll/1.0",
             }
             for b_id, port in admin_ports.items():
                 admin_url = f"http://{host}:{port}/admin/v1/workload"

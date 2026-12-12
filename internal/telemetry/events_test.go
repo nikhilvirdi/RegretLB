@@ -56,12 +56,12 @@ func TestDiagnosticSamplingAndSummary(t *testing.T) {
 	e.Emit(time.Unix(1, 0), Event{Kind: "test", RequestID: id})
 	e.Close()
 	decoder := json.NewDecoder(&b)
-	for _, msg := range []string{"sbr diagnostic event", "sbr diagnostic summary"} {
+	for _, msg := range []string{"regretlb diagnostic event", "regretlb diagnostic summary"} {
 		var record map[string]any
 		if err := decoder.Decode(&record); err != nil || record["msg"] != msg || record["diagnostic_schema"] != float64(SchemaVersion) {
 			t.Fatalf("record = %v, error %v, want %s", record, err, msg)
 		}
-		if msg == "sbr diagnostic summary" && (record["written"] != float64(1) || record["dropped"] != float64(0)) {
+		if msg == "regretlb diagnostic summary" && (record["written"] != float64(1) || record["dropped"] != float64(0)) {
 			t.Fatalf("unexpected summary %v", record)
 		}
 	}

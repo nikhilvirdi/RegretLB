@@ -10,11 +10,11 @@ import threading
 import time
 from typing import Optional
 
-logger = logging.getLogger("sbr.orchestrator.sync")
+logger = logging.getLogger("regretlb.orchestrator.sync")
 
 
 def parse_workload_start(line: str) -> Optional[float]:
-    match = re.search(r"\[SBR_WORKLOAD_START\]\s*(\{[^\r\n]*?\})", line)
+    match = re.search(r"\[(?:REGRETLB|SBR)_WORKLOAD_START\]\s*(\{[^\r\n]*?\})", line)
     if not match:
         return None
     try:

@@ -74,6 +74,6 @@ func (h *Histogram) Write(w io.Writer, name string) {
 
 func WriteDrops(w io.Writer, events *Events) {
 	if events != nil {
-		_, _ = fmt.Fprintf(w, "# TYPE sbr_diagnostic_dropped_events_total counter\nsbr_diagnostic_dropped_events_total %d\n", events.Dropped())
+		_, _ = fmt.Fprintf(w, "# TYPE regretlb_diagnostic_dropped_events_total counter\nregretlb_diagnostic_dropped_events_total %d\n", events.Dropped())
 	}
 }

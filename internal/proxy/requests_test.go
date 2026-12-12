@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/config"
+	"github.com/nikhilvirdi/regretlb/internal/config"
 )
 
 func TestLeastLoadedSeesOneSnapshot(t *testing.T) {
@@ -465,7 +465,7 @@ func startObservedProxyWithPolicy(t *testing.T, policy config.ProxyPolicy, obser
 
 func observedHandler(t *testing.T, registry *Registry, policyName config.ProxyPolicy, timeout time.Duration, observer Observer) (*requestTracker, http.Handler) {
 	t.Helper()
-	cfg, err := config.LoadProxy(func(key string) (string, bool) { return string(policyName), key == "SBR_PROXY_POLICY" })
+	cfg, err := config.LoadProxy(func(key string) (string, bool) { return string(policyName), key == "REGRETLB_PROXY_POLICY" })
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -311,7 +311,7 @@ class ExperimentConfig:
     repetitions: int = 1
     seed: int = 42
     output_dir: Path = field(default_factory=lambda: resolve_repo_root() / "experiments" / "results")
-    compose_project: str = "sbr-experiment"
+    compose_project: str = "regretlb-experiment"
     proxy_port: int = DEFAULT_PROXY_PORT
     admin_ports: Dict[str, int] = field(default_factory=lambda: dict(DEFAULT_ADMIN_PORTS))
     k6_exec: str = "auto"  # 'auto', 'local', 'docker'
@@ -348,13 +348,14 @@ class ExperimentConfig:
         if self.raw_metrics not in ("gz", "json", "none"):
             raise ValidationError(f"Invalid raw_metrics mode '{self.raw_metrics}': expected 'gz', 'json', or 'none'")
         if not self.admin_token:
-            self.admin_token = os.environ.get("SBR_BACKEND_ADMIN_TOKEN", "")
+            self.admin_token = os.environ.get("REGRETLB_BACKEND_ADMIN_TOKEN", "")
 
     def validate(self, check_ports: bool = True) -> None:
         """Validates scenario and configuration parameters before starting infrastructure."""
-        if not self.compose_project or self.compose_project.strip() in ("self-balancing-router", "default"):
+        # Both deployment names can identify developer stacks during the rename.
+        if not self.compose_project or self.compose_project.strip() in ("regretlb", "self-balancing-router", "default"):
             raise ValidationError(
-                f"Invalid compose_project '{self.compose_project}': cannot use default or primary deployment project name 'self-balancing-router' to protect existing development environments."
+                f"Invalid compose_project '{self.compose_project}': cannot use default or primary deployment project name. Use a dedicated project to protect existing development environments."
             )
         validate_scenario(self.scenario)
         if self.k6_compose_network and self.k6_exec != "docker":
@@ -367,11 +368,11 @@ class ExperimentConfig:
             raise ValidationError("--bandit-trace requires positive diagnostic sampling")
         if not self.admin_token and not self.dry_run:
             raise ValidationError(
-                "SBR_BACKEND_ADMIN_TOKEN is required. Pass via --admin-token or set the SBR_BACKEND_ADMIN_TOKEN environment variable."
+                "REGRETLB_BACKEND_ADMIN_TOKEN is required. Pass via --admin-token or set the REGRETLB_BACKEND_ADMIN_TOKEN environment variable."
             )
         if self.admin_token and len(self.admin_token) < 16 and not self.dry_run:
             raise ValidationError(
-                f"SBR_BACKEND_ADMIN_TOKEN must be at least 16 characters long (got {len(self.admin_token)} characters)."
+                f"REGRETLB_BACKEND_ADMIN_TOKEN must be at least 16 characters long (got {len(self.admin_token)} characters)."
             )
         if check_ports and not self.dry_run:
             verify_no_port_conflicts(self.proxy_port, self.admin_ports)
@@ -406,18 +407,18 @@ class ExperimentConfig:
 
     def get_proxy_policy_env(self) -> Dict[str, str]:
         """Returns the policy-specific environment variables for the proxy."""
-        env: Dict[str, str] = {"SBR_PROXY_POLICY": self.routing_policy,
-                               "SBR_PROXY_MAB_PENDING_PENALTY": str(self.mab_pending_penalty)}
+        env: Dict[str, str] = {"REGRETLB_PROXY_POLICY": self.routing_policy,
+                               "REGRETLB_PROXY_MAB_PENDING_PENALTY": str(self.mab_pending_penalty)}
         if self.p2c_seed is not None:
-            env["SBR_PROXY_P2C_SEED"] = str(self.p2c_seed)
+            env["REGRETLB_PROXY_P2C_SEED"] = str(self.p2c_seed)
         if self.peak_ewma_decay is not None:
-            env["SBR_PROXY_PEAK_EWMA_DECAY"] = self.peak_ewma_decay
+            env["REGRETLB_PROXY_PEAK_EWMA_DECAY"] = self.peak_ewma_decay
         if self.peak_ewma_initial_rtt is not None:
-            env["SBR_PROXY_PEAK_EWMA_INITIAL_RTT"] = self.peak_ewma_initial_rtt
+            env["REGRETLB_PROXY_PEAK_EWMA_INITIAL_RTT"] = self.peak_ewma_initial_rtt
         if self.mab_latency_scale is not None:
-            env["SBR_PROXY_MAB_LATENCY_SCALE"] = self.mab_latency_scale
+            env["REGRETLB_PROXY_MAB_LATENCY_SCALE"] = self.mab_latency_scale
         if self.mab_sw_window is not None:
-            env["SBR_PROXY_MAB_SW_WINDOW"] = str(self.mab_sw_window)
+            env["REGRETLB_PROXY_MAB_SW_WINDOW"] = str(self.mab_sw_window)
         if self.mab_discount_factor is not None:
-            env["SBR_PROXY_MAB_DISCOUNT_FACTOR"] = str(self.mab_discount_factor)
+            env["REGRETLB_PROXY_MAB_DISCOUNT_FACTOR"] = str(self.mab_discount_factor)
         return env

@@ -5,7 +5,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/config"
+	"github.com/nikhilvirdi/regretlb/internal/config"
 )
 
 type Health uint8

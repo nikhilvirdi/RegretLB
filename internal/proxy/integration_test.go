@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/backend"
+	"github.com/nikhilvirdi/regretlb/internal/backend"
 )
 
 func TestProxyBackendIntegration(t *testing.T) {

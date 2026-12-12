@@ -6,9 +6,9 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/nikhilvirdi/self-balancing-router/internal/backend"
-	"github.com/nikhilvirdi/self-balancing-router/internal/config"
-	"github.com/nikhilvirdi/self-balancing-router/internal/logging"
+	"github.com/nikhilvirdi/regretlb/internal/backend"
+	"github.com/nikhilvirdi/regretlb/internal/config"
+	"github.com/nikhilvirdi/regretlb/internal/logging"
 )
 
 func main() {

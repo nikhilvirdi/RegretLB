@@ -12,7 +12,7 @@ from statistics import median
 
 from ..degradation_recovery import BACKENDS, audit as audit_recovery, read_json, workload_start
 from ..orchestrator.config import SUPPORTED_POLICIES
-from ..orchestrator.data import REQUESTS_CSV_COLUMNS, compute_latency_stats, parse_iso_to_epoch
+from ..orchestrator.data import REQUEST_OBSERVATION_METRICS, REQUESTS_CSV_COLUMNS, compute_latency_stats, parse_iso_to_epoch
 
 STABLE = "scenario_2_heterogeneous"
 SUDDEN = "scenario_3_sudden_degradation"
@@ -26,13 +26,13 @@ PILOT_REPORT = "exploratory-pilot-2026-11-14.md"
 RECOVERY_TABLE = f"{RECOVERY}/comparison-intervals.csv"
 RECOVERY_REPORT = f"{RECOVERY}/EVALUATION.md"
 POLICY_DEFAULTS = {
-    "SBR_PROXY_P2C_SEED": "1",
-    "SBR_PROXY_PEAK_EWMA_DECAY": "10s",
-    "SBR_PROXY_PEAK_EWMA_INITIAL_RTT": "10ms",
-    "SBR_PROXY_MAB_LATENCY_SCALE": "100ms",
-    "SBR_PROXY_MAB_SW_WINDOW": "1000",
-    "SBR_PROXY_MAB_DISCOUNT_FACTOR": "0.99",
-    "SBR_PROXY_MAB_PENDING_PENALTY": "0.05",
+    "REGRETLB_PROXY_P2C_SEED": "1",
+    "REGRETLB_PROXY_PEAK_EWMA_DECAY": "10s",
+    "REGRETLB_PROXY_PEAK_EWMA_INITIAL_RTT": "10ms",
+    "REGRETLB_PROXY_MAB_LATENCY_SCALE": "100ms",
+    "REGRETLB_PROXY_MAB_SW_WINDOW": "1000",
+    "REGRETLB_PROXY_MAB_DISCOUNT_FACTOR": "0.99",
+    "REGRETLB_PROXY_MAB_PENDING_PENALTY": "0.05",
 }
 FAILURES = ("transport", "backend_503", "proxy_503", "unknown_503", "other_http")
 
@@ -79,6 +79,17 @@ class Trial:
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def normalize_policy_settings(settings):
+    """Use current names for comparisons without altering archived metadata."""
+    normalized = {}
+    for key, value in settings.items():
+        if key.startswith("SBR_"):
+            key = "REGRETLB_" + key.removeprefix("SBR_")
+        require(key not in normalized, f"Duplicate recorded policy setting {key}")
+        normalized[key] = value
+    return normalized
 
 
 def read_jsonl(path):
@@ -186,7 +197,7 @@ def raw_errors(path, rows):
     with gzip.open(path, "rt", encoding="utf-8") as stream:
         for line in stream:
             row = json.loads(line)
-            if row["type"] != "Point" or row["metric"] != "sbr_request_observation":
+            if row["type"] != "Point" or row["metric"] not in REQUEST_OBSERVATION_METRICS:
                 continue
             data = row["data"]
             tags = data["tags"]
@@ -250,8 +261,8 @@ def load_trial(root, spec):
             and meta["backend_configurations"]["baseline"] == scenario["backends"], "Scenario or backend seeds differ")
     cfg = meta["configuration"]
     workload = cfg["workload"]
-    policy = dict(cfg["policy_configuration"])
-    require(policy.pop("SBR_PROXY_POLICY") == spec.policy and (POLICY_DEFAULTS | policy) == POLICY_DEFAULTS,
+    policy = normalize_policy_settings(cfg["policy_configuration"])
+    require(policy.pop("REGRETLB_PROXY_POLICY") == spec.policy and (POLICY_DEFAULTS | policy) == POLICY_DEFAULTS,
             "Unexpected policy configuration")
     duration = float(scenario["duration_seconds"])
     nominal = sum(stage["target_rps"] * stage["duration_seconds"] for stage in scenario["workload"]["stages"])

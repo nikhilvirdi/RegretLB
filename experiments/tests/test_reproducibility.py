@@ -1,5 +1,5 @@
 """
-Deterministic reproducibility and scientific-validity test suite for self-balancing-router.
+Deterministic reproducibility and scientific-validity test suite for RegretLB.
 Verifies trial isolation, random seed semantics, metadata completeness, policy equivalence,
 timing interval alignment, 503 overload origin classification, and data integrity rules.
 """
@@ -33,7 +33,7 @@ class TestReproducibilityAndValidation(unittest.TestCase):
     """Test suite for experimental reproducibility, fair comparisons, and validation."""
 
     def setUp(self):
-        self.test_dir = tempfile.mkdtemp(prefix="sbr_repro_test_")
+        self.test_dir = tempfile.mkdtemp(prefix="regretlb_repro_test_")
 
     def tearDown(self):
         shutil.rmtree(self.test_dir, ignore_errors=True)
@@ -229,7 +229,7 @@ class TestReproducibilityAndValidation(unittest.TestCase):
         records = [
             # 1. Backend 503: body evidence shows backend overloaded
             {
-                "metric": "sbr_request_observation",
+                "metric": "regretlb_request_observation",
                 "type": "Point",
                 "data": {
                     "time": "2026-11-14T03:00:01.000Z",
@@ -245,7 +245,7 @@ class TestReproducibilityAndValidation(unittest.TestCase):
             },
             # 2. Proxy 503: proxy routing unavailable
             {
-                "metric": "sbr_request_observation",
+                "metric": "regretlb_request_observation",
                 "type": "Point",
                 "data": {
                     "time": "2026-11-14T03:00:02.000Z",
@@ -261,7 +261,7 @@ class TestReproducibilityAndValidation(unittest.TestCase):
             },
             # 3. Unknown 503: unobservable origin
             {
-                "metric": "sbr_request_observation",
+                "metric": "regretlb_request_observation",
                 "type": "Point",
                 "data": {
                     "time": "2026-11-14T03:00:03.000Z",
@@ -277,7 +277,7 @@ class TestReproducibilityAndValidation(unittest.TestCase):
             },
             # 4. Normal 200
             {
-                "metric": "sbr_request_observation",
+                "metric": "regretlb_request_observation",
                 "type": "Point",
                 "data": {
                     "time": "2026-11-14T03:00:04.000Z",
@@ -348,7 +348,7 @@ class TestReproducibilityAndValidation(unittest.TestCase):
         records = [
             # Request 1: Dispatched at 9.0s, completed at 9.2s (fully inside baseline)
             {
-                "metric": "sbr_request_observation",
+                "metric": "regretlb_request_observation",
                 "type": "Point",
                 "data": {
                     "time": "2023-11-14T22:13:29.200Z",  # start_wall + 9.2s
@@ -358,7 +358,7 @@ class TestReproducibilityAndValidation(unittest.TestCase):
             },
             # Request 2: Dispatched at 9.8s, completed at 10.3s (SPANS BOUNDARY at 10.0s)
             {
-                "metric": "sbr_request_observation",
+                "metric": "regretlb_request_observation",
                 "type": "Point",
                 "data": {
                     "time": "2023-11-14T22:13:30.300Z",  # start_wall + 10.3s
@@ -368,7 +368,7 @@ class TestReproducibilityAndValidation(unittest.TestCase):
             },
             # Request 3: Dispatched at 10.5s, completed at 10.7s (fully inside degradation)
             {
-                "metric": "sbr_request_observation",
+                "metric": "regretlb_request_observation",
                 "type": "Point",
                 "data": {
                     "time": "2023-11-14T22:13:30.700Z",  # start_wall + 10.7s
@@ -624,7 +624,7 @@ class TestReproducibilityAndValidation(unittest.TestCase):
         raw_file = Path(self.test_dir) / "raw_gzip_metrics.json"
         raw_lines = [
             json.dumps({
-                "metric": "sbr_request_observation",
+                "metric": "regretlb_request_observation",
                 "type": "Point",
                 "data": {
                     "time": f"2026-11-14T03:00:{i:02d}.000Z",
@@ -660,7 +660,7 @@ class TestReproducibilityAndValidation(unittest.TestCase):
 
         self.assertEqual(len(recovered_lines), 10)
         first_point = json.loads(recovered_lines[0])
-        self.assertEqual(first_point["metric"], "sbr_request_observation")
+        self.assertEqual(first_point["metric"], "regretlb_request_observation")
         self.assertEqual(first_point["data"]["value"], 15.0)
 
     # 11. Scan and rebuild history across discovered trials
@@ -773,14 +773,14 @@ class TestReproducibilityAndValidation(unittest.TestCase):
         )
         cfg_valid.validate()
         env = cfg_valid.get_proxy_policy_env()
-        self.assertEqual(env["SBR_PROXY_POLICY"], "discounted-ucb")
-        self.assertEqual(env["SBR_PROXY_MAB_LATENCY_SCALE"], "150ms")
-        self.assertEqual(env["SBR_PROXY_MAB_DISCOUNT_FACTOR"], "0.95")
-        self.assertEqual(env["SBR_PROXY_MAB_SW_WINDOW"], "500")
-        self.assertEqual(env["SBR_PROXY_MAB_PENDING_PENALTY"], "0.05")
-        self.assertEqual(env["SBR_PROXY_P2C_SEED"], "12345")
-        self.assertEqual(env["SBR_PROXY_PEAK_EWMA_DECAY"], "15s")
-        self.assertEqual(env["SBR_PROXY_PEAK_EWMA_INITIAL_RTT"], "5ms")
+        self.assertEqual(env["REGRETLB_PROXY_POLICY"], "discounted-ucb")
+        self.assertEqual(env["REGRETLB_PROXY_MAB_LATENCY_SCALE"], "150ms")
+        self.assertEqual(env["REGRETLB_PROXY_MAB_DISCOUNT_FACTOR"], "0.95")
+        self.assertEqual(env["REGRETLB_PROXY_MAB_SW_WINDOW"], "500")
+        self.assertEqual(env["REGRETLB_PROXY_MAB_PENDING_PENALTY"], "0.05")
+        self.assertEqual(env["REGRETLB_PROXY_P2C_SEED"], "12345")
+        self.assertEqual(env["REGRETLB_PROXY_PEAK_EWMA_DECAY"], "15s")
+        self.assertEqual(env["REGRETLB_PROXY_PEAK_EWMA_INITIAL_RTT"], "5ms")
 
         # Invalid mab_latency_scale (negative or zero)
         for bad_scale in ["-10ms", "0s", "abc", ""]:
@@ -804,7 +804,7 @@ class TestReproducibilityAndValidation(unittest.TestCase):
             candidate = ExperimentConfig(scenario=scenario, routing_policy="sliding-window-ucb-pending",
                                          dry_run=True, mab_pending_penalty=penalty)
             candidate.validate()
-            self.assertEqual(float(candidate.get_proxy_policy_env()["SBR_PROXY_MAB_PENDING_PENALTY"]), penalty)
+            self.assertEqual(float(candidate.get_proxy_policy_env()["REGRETLB_PROXY_MAB_PENDING_PENALTY"]), penalty)
         for penalty in (-1, float("nan"), float("inf"), -float("inf"), "0.05", True, 10**1000):
             candidate = ExperimentConfig(scenario=scenario, routing_policy="sliding-window-ucb-pending",
                                          dry_run=True, mab_pending_penalty=penalty)
@@ -822,8 +822,8 @@ class TestReproducibilityAndValidation(unittest.TestCase):
 
         scenario = load_scenario("scenario_1_homogeneous")
 
-        # Project name 'self-balancing-router' is forbidden to protect main dev deployment
-        for bad_proj in ["self-balancing-router", "default", ""]:
+        # Protect both the current and previous development deployments.
+        for bad_proj in ["regretlb", "self-balancing-router", "default", ""]:
             cfg = ExperimentConfig(scenario=scenario, routing_policy="round-robin", dry_run=True, compose_project=bad_proj)
             with self.assertRaises(ValidationError) as ctx:
                 cfg.validate()
@@ -857,8 +857,8 @@ class TestReproducibilityAndValidation(unittest.TestCase):
                 result = ExperimentRunner(cfg).run_trial(1)
                 self.assertTrue(result.valid)
                 meta = json.loads((result.run_dir/"metadata.json").read_text(encoding="utf-8"))
-                self.assertEqual(float(meta["configuration"]["policy_configuration"]["SBR_PROXY_MAB_PENDING_PENALTY"]), coefficient)
-                self.assertIn(f'SBR_PROXY_MAB_PENDING_PENALTY: "{coefficient}"',
+                self.assertEqual(float(meta["configuration"]["policy_configuration"]["REGRETLB_PROXY_MAB_PENDING_PENALTY"]), coefficient)
+                self.assertIn(f'REGRETLB_PROXY_MAB_PENDING_PENALTY: "{coefficient}"',
                               (result.run_dir/"compose.override.yaml").read_text(encoding="utf-8"))
 
     def test_trial_policy_override_and_journal_template(self):
@@ -889,18 +889,18 @@ class TestReproducibilityAndValidation(unittest.TestCase):
         override_file = trial_res.run_dir / "compose.override.yaml"
         self.assertTrue(override_file.is_file())
         override_text = override_file.read_text(encoding="utf-8")
-        self.assertIn("SBR_PROXY_POLICY: \"sliding-window-ucb\"", override_text)
-        self.assertIn("SBR_PROXY_MAB_SW_WINDOW: \"200\"", override_text)
-        self.assertIn("SBR_PROXY_MAB_LATENCY_SCALE: \"80ms\"", override_text)
+        self.assertIn("REGRETLB_PROXY_POLICY: \"sliding-window-ucb\"", override_text)
+        self.assertIn("REGRETLB_PROXY_MAB_SW_WINDOW: \"200\"", override_text)
+        self.assertIn("REGRETLB_PROXY_MAB_LATENCY_SCALE: \"80ms\"", override_text)
 
         # Verify metadata.json has policy_configuration
         meta_file = trial_res.run_dir / "metadata.json"
         with open(meta_file, "r", encoding="utf-8") as f:
             meta = json.load(f)
         pol_cfg = meta["configuration"]["policy_configuration"]
-        self.assertEqual(pol_cfg["SBR_PROXY_POLICY"], "sliding-window-ucb")
-        self.assertEqual(pol_cfg["SBR_PROXY_MAB_SW_WINDOW"], "200")
-        self.assertEqual(pol_cfg["SBR_PROXY_MAB_LATENCY_SCALE"], "80ms")
+        self.assertEqual(pol_cfg["REGRETLB_PROXY_POLICY"], "sliding-window-ucb")
+        self.assertEqual(pol_cfg["REGRETLB_PROXY_MAB_SW_WINDOW"], "200")
+        self.assertEqual(pol_cfg["REGRETLB_PROXY_MAB_LATENCY_SCALE"], "80ms")
 
         # Verify JOURNAL.md contains the research template and logged entry with policy configuration
         journal_file = results_dir / "JOURNAL.md"
@@ -909,7 +909,7 @@ class TestReproducibilityAndValidation(unittest.TestCase):
         self.assertIn("## Research Journal Entry Template", journal_text)
         self.assertIn("### [YYYY-MM-DD HH:MM] <Investigation Title>", journal_text)
         self.assertIn("Sliding window adapts rapidly under non-stationarity", journal_text)
-        self.assertIn("SBR_PROXY_MAB_SW_WINDOW=200", journal_text)
+        self.assertIn("REGRETLB_PROXY_MAB_SW_WINDOW=200", journal_text)
 
 
 if __name__ == "__main__":

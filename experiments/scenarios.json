@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "catalog_description": "Standardized benchmark workload scenario catalog for evaluating traditional load-balancing policies against reinforcement learning Multi-Armed Bandit (MAB) algorithms in self-balancing-router.",
+  "catalog_description": "Standardized benchmark workload scenario catalog for evaluating traditional load-balancing policies against reinforcement learning Multi-Armed Bandit (MAB) algorithms in RegretLB.",
   "backend_fleet": {
     "instances": [
       "backend-a",

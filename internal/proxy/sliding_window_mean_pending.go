@@ -1,6 +1,6 @@
 package proxy
 
-import "github.com/nikhilvirdi/self-balancing-router/internal/telemetry"
+import "github.com/nikhilvirdi/regretlb/internal/telemetry"
 
 type meanPendingWindow struct {
 	*pendingSlidingWindowUCB

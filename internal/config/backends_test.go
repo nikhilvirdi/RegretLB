@@ -27,7 +27,7 @@ func TestLoadProxyBackends(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg, err := LoadProxy(func(key string) (string, bool) {
-				return tt.value, key == "SBR_PROXY_BACKENDS"
+				return tt.value, key == "REGRETLB_PROXY_BACKENDS"
 			})
 			if err != nil || !slices.Equal(cfg.Backends, tt.want) {
 				t.Fatalf("LoadProxy() backends = %v, %v, want %v", cfg.Backends, err, tt.want)
@@ -82,9 +82,9 @@ func TestLoadProxyInvalidBackends(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg, err := LoadProxy(func(key string) (string, bool) {
-				return tt.value, key == "SBR_PROXY_BACKENDS"
+				return tt.value, key == "REGRETLB_PROXY_BACKENDS"
 			})
-			if err == nil || !strings.Contains(err.Error(), "SBR_PROXY_BACKENDS: "+tt.wantErr) {
+			if err == nil || !strings.Contains(err.Error(), "REGRETLB_PROXY_BACKENDS: "+tt.wantErr) {
 				t.Fatalf("LoadProxy() = %+v, %v, want configuration error for %s", cfg, err, tt.wantErr)
 			}
 			if strings.Contains(err.Error(), "sensitive") || strings.Contains(err.Error(), "password") {
